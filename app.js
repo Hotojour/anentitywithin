@@ -121,7 +121,7 @@ const Secrets=(()=>{
   // где что нарисовано: [слева, сверху, ширина в процентах картины]. Крупное лежит ниже мелкого
   const POS={wide:[["planet",49.8,37.1,31],["galaxy",20.3,14.9,15],["moon",81,17.7,8],["tree",69.6,69.5,9],["tree",30.4,69.5,9],["lamp",68.2,76.1,4],["lamp",31.8,76.1,4],["plate",50,65.7,3.4],["cat",59.4,60.7,3.6]],tall:[["planet",50.4,35.6,62],["galaxy",29.7,12,27],["moon",75.6,14.7,16],["tree",79,73.9,19],["tree",21,73.9,19],["lamp",77.4,79.7,11],["lamp",22.6,79.7,11],["plate",50,71.2,10],["cat",64.1,67.6,10]]};
   const got=new Set(mem.get("aew_sec",[]).filter(k=>ALL[k])),nodes=[];
-  const paint=()=>document.querySelectorAll(".seccount").forEach(n=>n.textContent=`Тайники: ${got.size} из 6${mem.get("aew_bamba",0)?" и бамба":""}`);
+  const paint=()=>document.querySelectorAll(".seccount").forEach(n=>n.textContent=`Тайники: ${got.size} из 6`);
   function hit(k,b,e){
     b.classList.remove("ping");void b.offsetWidth;b.classList.add("ping");
     if(k==="cat")return toast(mem.get("aew_bamba",0)?"Мяу. Тот, в синей шапке, мой брат. Бамбу не вернёт.":"Мяу. Кот не тайник, он сторожит ворота.");
@@ -1664,7 +1664,7 @@ const Moon=(()=>{
       await wait(380);b.classList.remove("grab");b.classList.add("run");
       await b.animate([{transform:mv(cx,cy)},{transform:mv(-cw-ph,cy)}],{duration:lim((cx+cw)*1.9,760,1150),easing:"cubic-bezier(.45,0,.8,.7)",fill:"forwards"}).finished;
     }
-    if(!mem.get("aew_bamba",0)){mem.set("aew_bamba",1);Secrets.paint();toast("Кот унёс бамбу. Об этом тайнике никто не знает.")}
+    if(!mem.get("aew_bamba",0)){mem.set("aew_bamba",1);toast("Кот унёс бамбу. Об этом тайнике никто не знает.")}
   }
   let f=0;addEventListener("scroll",()=>{if(state==="wait"&&!f)f=requestAnimationFrame(()=>{f=0;look(true)})},{passive:true});
   return{tap,look};
