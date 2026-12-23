@@ -528,9 +528,12 @@ function duel(my,vs){
 // ——— яйцо: реагирует на каждый ответ, трескается по дороге и вылупляется в конце ———
 const SHELL="M50 6C73 6 88 42 88 66c0 24-17 38-38 38S12 90 12 66C12 42 27 6 50 6z";
 const CRACKS=["M50 6l-5 13 8 7-5 11","M88 58l-13 3-5-8-11 5","M14 58l12 5 4-8 10 7-3 9","M48 37l9 8-7 9 10 8-5 10","M40 104l4-13-8-6 8-9M70 97l-6-10 7-7"];
+// у каждого яйца свой номер контура: иначе Chrome прячет одно вместе с другим
+let eggN=0;
 function eggSvg(){
+  const id="${id}"+ ++eggN;
   const d=document.createElement("div");d.className="egg";
-  d.innerHTML=`<svg viewBox="0 0 100 110" aria-hidden="true"><defs><clipPath id="eggc"><path d="${SHELL}"/></clipPath></defs><path class="aura" d="${SHELL}"/><g clip-path="url(#eggc)"><path class="b" d="${SHELL}"/><path class="s" d="M8 72q11-9 21 0t21 0 21 0 21 0v40H8z"/><circle class="d" cx="32" cy="50" r="7"/><circle class="d" cx="68" cy="36" r="5"/><circle class="d" cx="60" cy="60" r="9"/><path class="sh" d="M88 40c4 40-14 58-52 62 40 12 66-6 60-50z"/></g><path class="hl" d="M31 33c3-8 7-13 12-16"/>${CRACKS.map(c=>`<path class="k" d="${c}"/>`).join("")}<path class="o" d="${SHELL}"/></svg>`;
+  d.innerHTML=`<svg viewBox="0 0 100 110" aria-hidden="true"><defs><clipPath id="${id}"><path d="${SHELL}"/></clipPath></defs><path class="aura" d="${SHELL}"/><g clip-path="url(#${id})"><path class="b" d="${SHELL}"/><path class="s" d="M8 72q11-9 21 0t21 0 21 0 21 0v40H8z"/><circle class="d" cx="32" cy="50" r="7"/><circle class="d" cx="68" cy="36" r="5"/><circle class="d" cx="60" cy="60" r="9"/><path class="sh" d="M88 40c4 40-14 58-52 62 40 12 66-6 60-50z"/></g><path class="hl" d="M31 33c3-8 7-13 12-16"/>${CRACKS.map(c=>`<path class="k" d="${c}"/>`).join("")}<path class="o" d="${SHELL}"/></svg>`;
   return d;
 }
 const KNOCK=["Тук-тук. Внутри притихли.","Оттуда постучали в ответ.","Оно перевернулось на другой бок.","Кажется, там хихикают.","Оно тёплое. Не урони.","Там кто-то зевнул.","Ещё рано. Но ему приятно."];
