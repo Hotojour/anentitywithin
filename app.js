@@ -40,15 +40,26 @@ const Fit=(()=>{
   const fs=[],m={l:0,s:0,w:0};
   const read=u=>{const p=el("i",{style:`position:fixed;top:0;width:0;visibility:hidden;height:100vh;height:100${u}`});document.body.append(p);const h=p.offsetHeight;p.remove();return h};
   function take(){m.w=innerWidth;m.l=Math.max(read("lvh"),innerHeight);m.s=read("svh");if(TOUCH){root.style.setProperty("--lvh",m.l+"px");root.style.setProperty("--svh",m.s+"px")}}
-  take();addEventListener("resize",()=>{if(TOUCH&&innerWidth===m.w&&innerHeight<=m.l)return;take();fs.forEach(f=>f())});
-  return{on:f=>fs.push(f),get h(){return TOUCH?m.l:innerHeight}};
+  const all=()=>{take();fs.forEach(f=>f())};
+  // во время поворота браузер может назвать старую высоту: переспрашиваем, когда экран успокоился. Клавиатуру не считаем
+  let t=0;const check=()=>{clearTimeout(t);t=setTimeout(()=>{if(/INPUT|TEXTAREA/.test(document.activeElement?.tagName||""))return;if(innerWidth!==m.w||Math.abs(read("svh")-m.s)>1)all()},350)};
+  take();addEventListener("resize",()=>{if(TOUCH){check();if(innerWidth===m.w&&innerHeight<=m.l)return}all()});
+  if(TOUCH){addEventListener("pageshow",check);addEventListener("orientationchange",check);setTimeout(check,900)}
+  return{on:f=>fs.push(f),get h(){return TOUCH?m.l:innerHeight},get s(){return TOUCH?m.s:innerHeight}};
 })();
 
 // ——— картина на фоне: камера едет от улицы к космосу ———
 const Scene=(()=>{
   const cam=$("cam"),bg=$("bg"),floor=$("floor"),tall=matchMedia("(max-aspect-ratio: 3/4)");
   let k=1,goal=1,run=0,last=0,imgs=null,turn=0,cur=null;
-  const way=()=>cam.offsetHeight-bg.offsetHeight;
+  // на телефоне улица стоит чуть выше, чтобы кнопки не закрывали того, кто в воротах. Под картиной продолжается мостовая
+  let up=0;const way=()=>cam.offsetHeight-bg.offsetHeight+up;
+  function lift(){
+    const q=s=>document.querySelector(".hero "+s),n=q(".gname"),l=q(".lead"),g=$("gate");if(!n||!g)return;let u=0;
+    document.querySelector(".hero").classList.toggle("lean",isOpen()&&tall.matches&&Fit.s<720);
+    if(tall.matches&&n.offsetHeight){const y=e=>e.getBoundingClientRect(),W=cam.offsetHeight-bg.offsetHeight,low=g.offsetTop+g.offsetHeight*.37-W,room=cam.offsetHeight*.68-W-(l&&l.offsetHeight?y(l).bottom:y(q("h1")).bottom)-scrollY;u=Math.max(0,Math.min(low-y(n).top-scrollY-6,room+40))}
+    if(Math.abs(u-up)<1)return;up=Math.round(u);root.style.setProperty("--lift",up+"px");cam.classList.add("now");put();
+  }
   // телефон: где браузер умеет, камеру за пальцем ведёт сам движок (правило ride в стилях), без скрипта и запаздывания
   const native=!RM&&TOUCH&&!!window.CSS&&CSS.supports("animation-timeline","scroll()");if(native)root.classList.add("ride");
   let moved=-1e4;const calm=()=>performance.now()-moved>700;addEventListener("scroll",()=>{moved=performance.now()},{passive:true});
@@ -58,7 +69,7 @@ const Scene=(()=>{
   // за прокруткой камера идёт плавно, с небольшим запаздыванием, и не прыгает на каждый щелчок колеса
   const step=t=>{const d=Math.min(50,t-last);last=t;k+=(goal-k)*(1-Math.exp(-d/150));if(Math.abs(goal-k)*way()<.15){k=goal;run=0}else run=requestAnimationFrame(step);put()};
   const follow=(v,dark)=>{if(native)return;goal=v;floor.style.opacity=dark;cam.classList.add("now");if(RM){k=v;put()}else if(!run){last=performance.now();run=requestAnimationFrame(step)}};
-  Fit.on(()=>{cam.classList.add("now");put()});
+  Fit.on(()=>{cam.classList.add("now");put();lift()});
   // отдельные вспышки вместо постоянной анимации: между ними страница ничего не перерисовывает
   const at=(cls,x,y,k)=>{const n=el("i",{className:cls,style:`left:${x}%;top:${y}%;${k?`--k:${k}`:""}`});cam.append(n);return n};
   const signs=()=>tall.matches?[[16.9,69.4,"#56e4ff"],[84.1,73.3,"#d7ff3e"],[50,71.2,"#ffc46b"]]:[[21.9,61.3,"#56e4ff"],[11.7,50.6,"#ff4c9a"],[78.8,65.4,"#d7ff3e"],[89.2,58,"#56e4ff"],[50,65.7,"#ffc46b"]];
@@ -107,7 +118,7 @@ const Scene=(()=>{
     rain=el("div",{className:"rain",style:`background-image:url(${c.toDataURL()})`});$("bg").append(rain);
   }
   put();
-  return{to,follow,gate,knock,stopGate:()=>clearInterval(turn),shown:()=>cur,setRain,cam,tall};
+  return{to,follow,gate,lift,knock,stopGate:()=>clearInterval(turn),shown:()=>cur,setRain,cam,tall};
 })();
 // путь камеры: первую треть экрана она стоит, потом плавно трогается, внизу страницы приходит в космос
 const lift=(n,h)=>{const a=Fit.h*.3,s=Math.max(0,Math.min(1,(n-a)/Math.max(1,h-a)));return h>0?s*s*(1.6-.6*s):0};
@@ -161,7 +172,7 @@ function open3D(c,list){
     w.style.setProperty("--k",c.col);w.style.setProperty("--c",c.col);im.src=`ents/big/${c.id}.webp`;num.textContent=`${list.indexOf(c)+1} из ${list.length}`;
     const top=strong(c.s).slice(0,5),far=[...Array(N).keys()].map(i=>[Math.abs(c.s[i]-MEAN[i])/DEV[i],i]).sort((a,b)=>b[0]-a[0])[0][1],more=CHARS.filter(o=>c.s[far]>0?o.s[far]<c.s[far]:o.s[far]>c.s[far]).length;
     info.replaceChildren(el("h2",{},c.n),tag(c),el("p",{style:"font-size:18px"},c.d),el("p",{},el("b",{},"Слабое место. "),c.a),el("p",{},el("b",{},"Чем питается. "),c.h[0].toUpperCase()+c.h.slice(1)+"."),
-      el("p",{},el("b",{},"Главное отличие. "),`${TRAITS[far][c.s[far]>0?2:1].replace(/^./,x=>x.toUpperCase())}. Сильнее, чем у ${more} из ${CHARS.length-1} остальных.`),
+      el("p",{},el("b",{},"Главное отличие. "),`${TRAITS[far][c.s[far]>0?2:1].replace(/^./,x=>x.toUpperCase())}. ${CHARS.length-1-more?`Так ещё только у ${CHARS.length-1-more} из ${CHARS.length-1}`:"Больше так ни у кого"}.`),
       el("div",{className:"traits"},top.map(i=>axis(i,c.s[i]))),
       el("p",{className:"note"},isOpen()?`Ближе всех по характеру: ${kin(c).map(o=>o.n).join(" и ")}.`:"Остальные сущности откроются после твоего теста."),beast(c));
     info.scrollTop=0;if(v)v.set(c.id,c.ring,c.n);
@@ -203,7 +214,7 @@ const myLast=()=>Team.last();
 function paintMe(){
   const b=$("meBtn"),l=myLast(),c=l&&byId(l.id);
   b.replaceChildren(...(c?[el("img",{alt:"",src:`ents/thumb/${c.id}.jpg`,width:28,height:28}),"Моя сущность"]:["Пройти тест"]));
-  const L=Team.list(),C=Team.calls(),k=C.length+L.reduce((s,x)=>s+(Team.fresh(x)>0),0),t=$("teamsBtn");document.body.classList.toggle("crewed",L.length+C.length>0);t.replaceChildren("Компании",...(k?[el("i",{},String(k))]:[]));
+  const L=Team.list(),C=Team.calls(),k=C.length+L.reduce((s,x)=>s+(Team.fresh(x)>0),0),t=$("teamsBtn");t.replaceChildren("Компании",...(k?[el("i",{},String(k))]:[]));
 }
 function openMe(){
   if(myLast()){Run.leave();return mineView()}
@@ -220,12 +231,14 @@ function openHow(){
     el("p",{},"Если вопрос не про тебя, нажми «Не про меня». Он ничего не изменит, а вместо него придёт другой."),
     el("h3",{},"Что значит процент"),
     el("p",{},`Проявляется та из ${CHARS.length} сущностей, с которой совпадение выше всего. За каждое расхождение проценты снимаются, и в результате видно, за какие. С обычной сущностью совпадение около 50%, а 90% и выше значит, что вы очень похожи. Настроение и нервы весят больше остальных осей.`),
+    el("h3",{},"Откуда редкость"),
+    el("p",{},"Тест берёт черты, которые в тебе заметнее всего, и считает, у скольких из шести тысяч придуманных людей они сложились так же. Некоторые черты часто ходят вместе, другие почти никогда. Чем больше в характере разного, тем он реже. Это расчёт, а не перепись, и редкий не значит лучший."),
     el("h3",{},"Как сравниваются люди"),
-    el("p",{},"У пары один процент. Больше всего в нём весит то, насколько вы похожи в теплоте, привязанности, уединении, игре, настроении и чуткости. Остальное зависит от того, закрывают ли сильные стороны одного слабые места другого. У случайных людей обычно выходит от 59 до 73%: это расчёт на модели, а не на живых парах. Процент компании: среднее по всем парам."),
+    el("p",{},"Процент пары значит, сколько случайных пар из ста подходят друг другу хуже вас. 50% это обычные люди, 90% редкость, 10% тоже редкость. В дружбе больше всего весит то, насколько вы похожи душевно, и закрываете ли слабые места друг друга. Для пары, соседей и работы важно другое, поэтому проценты там свои. Случайные пары взяты из расчёта, а не из опроса."),
     el("h3",{},"Насколько этому верить"),
     el("p",{},"Это игра про характер, а не диагноз. Сущности и вопросы придуманы для этого сайта, психологи их не проверяли."),
     el("h3",{},"Что видят другие"),
-    el("p",{},"Имя, сущность и профиль черт видит любой, у кого есть ссылка на вашу компанию. Ответы на вопросы никуда не отправляются. Когда друг описывает тебя, сохраняются только черты, без имён. В общую статистику попадает только сущность и процент, без имени.")));
+    el("p",{},"Имя, сущность и профиль черт видит любой, у кого есть ссылка на вашу компанию. Ответы на вопросы никуда не отправляются. Когда друг описывает тебя, сохраняются только черты, без имён. В общую статистику попадают только сущность и процент, а ещё число собранных компаний и заданных вопросов, без имён и самих вопросов.")));
 }
 
 // ——— главная ———
@@ -250,7 +263,7 @@ function home(){
   show("home",
     el("section",{className:"hero"},
       el("div",{},el("h1",{},"Какая сущность живёт в тебе"),el("p",{className:"lead"},"Двадцать ситуаций из обычной жизни. Ответь честно и сравни себя с друзьями.")),
-      el("div",{className:"cta"},name,banner||mine,btn("btn main","Пройти тест",startQuiz),btn("btn","Позвать друзей",callFriends))),
+      el("div",{className:"cta"},name,banner||mine,btn("btn main","Пройти тест",startQuiz),btn("btn sky","Позвать друзей",callFriends),btn("howto","Что тут вообще можно делать?",()=>openGuide(0)))),
     el("div",{className:"home"},
       panel(el("h2",{},"Самое интересное начинается вдвоём"),el("p",{},"У каждого своя сущность. Вместе они показывают, кто вы друг другу."),
         el("ol",{className:"steps"},
@@ -259,8 +272,8 @@ function home(){
           el("li",{},el("h3",{},"Смотрите, что будет"),el("p",{},"Кто проспит, кто всех разбудит, как вы переживёте поход и зомби, и что устроят ваши сущности во дворе.")))),
       isOpen()?el("div",{id:"all"},panel(el("h2",{},`${CHARS.length} сущности, 9 стихий`),el("p",{},"Нажми на любую, чтобы рассмотреть её в 3D."),filters,grid))
         :panel(el("h2",{},`${CHARS.length} сущности. Одна из них твоя`),el("p",{},"Имена, характеры и 3D откроются после теста. Так никто не подгонит ответы под того, кто понравился."),wall(),el("div",{className:"row"},btn("btn main","Узнать свою",openMe))),
-      el("div",{className:"foot"},btn("link","Как работает тест",openHow),btn("link","Статистика",openStats),el("span",{className:"seccount",title:"На картине спрятаны шесть вещей, на которые можно нажать"}),rain(),el("span",{className:"ver"},"Версия 1.313"))));
-  Secrets.paint();Scene.to(1,true);Scene.gate();setTimeout(()=>Moon.look(),600);
+      el("div",{className:"foot"},btn("link","Гайд",()=>openGuide(0)),btn("link","Как работает тест",openHow),btn("link","Статистика",openStats),el("span",{className:"seccount",title:"На картине спрятаны шесть вещей, на которые можно нажать"}),rain(),el("span",{className:"ver"},"Версия 2.01"))));
+  Secrets.paint();Scene.to(1,true);Scene.gate();Scene.lift();setTimeout(()=>Moon.look(),600);
   if(L.length+C.length)sweep(()=>{if(document.body.dataset.view==="home"&&!document.querySelector(".v3,.modal")&&mine&&mine.isConnected&&!one){const n=Team.list().reduce((s,x)=>s+Team.fresh(x),0);if(n)mine.lastChild.textContent=`Новых людей: ${n}. Открыть`}});
 }
 function seeAll(){Run.clear();home();const p=$("all");if(p)p.scrollIntoView({block:"start"})}
@@ -451,7 +464,7 @@ const shareMe=(c,p,z,out)=>askNick(`Друг откроет ссылку и ув
 function why(z,c,ranked){
   const r=ranked.find(x=>x.c!==c),y=r.c,u=unit(z),i=[...Array(N).keys()].sort((a,b)=>(c.z[b]-y.z[b])*u[b]-(c.z[a]-y.z[a])*u[a])[0],up=u[i]>0,k=y.s[i]*(up?1:-1);
   return el("div",{className:"sec why"},el("h3",{},`Почему ${c.n}, а не ${y.n}`),el("p",{},`Эти двое ближе всех к тебе. Разницу сделала одна черта: ${low(TRAITS[i][0])}. ${TRAITS[i][up?3:5]} `,
-    k<0?`У сущности «${y.n}» всё наоборот: ${TRAITS[i][up?1:2]}.`:k<1?`У сущности «${y.n}» эта черта почти не видна.`:`У сущности «${y.n}» это заметно слабее.`));
+    k<0?`У сущности «${y.n}» всё наоборот: ${TRAITS[i][up?1:2]}.`:k<1?`У сущности «${y.n}» эта черта почти не видна.`:`У сущности «${y.n}» это видно меньше.`));
 }
 function character(z,c,p,ranked){
   const o=strong(z),side=i=>z[i]>0?[TRAITS[i][2],TRAITS[i][3],TRAITS[i][4]]:[TRAITS[i][1],TRAITS[i][5],TRAITS[i][6]];
@@ -468,13 +481,13 @@ function result(){
   const st=stage(c,beads(z),900);st.classList.add("born");
   const join=joinBox(res,s.invite);
   const pg=el("div",{className:"page"},panel(
-    st,el("h1",{className:"name"},c.n),el("p",{className:"mid"},tag(c)),el("p",{className:"pct"},el("b",{},p+"%"),"совпадение"),placeLine(c,p),
-    s.versus?null:el("div",{className:"row"},btn("btn main",s.invite?"Войти в компанию":"Позвать друзей",()=>{$("joinsec").scrollIntoView({behavior:RM?"auto":"smooth",block:"center"});setTimeout(()=>$("nick").focus({preventScroll:true}),RM?0:450)})),
+    s.asNew?null:storyBtn(c,p,z),st,el("h1",{className:"name"},c.n),el("p",{className:"mid"},tag(c)),el("p",{className:"pct"},el("b",{},p+"%"),"совпадение"),rareBox(c,z),
+    s.versus||s.asNew?null:s.invite?el("div",{className:"row"},btn("btn main","Войти в компанию",()=>{$("joinsec").scrollIntoView({behavior:RM?"auto":"smooth",block:"center"});setTimeout(()=>$("nick").focus({preventScroll:true}),RM?0:450)})):nextBox(c,p,z,out),
     el("p",{className:"mid river"},RIVER[c.el]),...about(c),beast(c),
     s.versus?el("div",{className:"sec"},el("h2",{className:"mid"},"Ты и "+(s.versus.name||"друг")),pairView({z,h:CHARS.indexOf(c),name:"Ты"},{z:s.versus.z,h:CHARS.indexOf(byId(s.versus.id)),name:s.versus.name||"Друг"})):null,
     el("div",{className:"sec",id:"joinsec"},join),s.asNew?null:callsBox(s.invite),
-    s.asNew?null:el("div",{className:"row"},btn("btn",s.versus?"Отправить другу мою сущность":"Поделиться результатом",()=>shareMe(c,p,z,out)),btn("btn","Картинка для сторис",()=>openStory(c,p,z)),out),
-    why(z,c,ranked),s.asNew?null:mirrorBox(),character(z,c,p,ranked),
+    s.asNew?null:el("div",{className:"row"},btn("btn",s.versus?"Отправить другу мою сущность":"Поделиться результатом",()=>shareMe(c,p,z,out)),out),
+    s.asNew?null:mirrorBox(),why(z,c,ranked),character(z,c,p,ranked),
     el("div",{className:"sec"},el("h3",{},"Кто ещё на тебя похож"),el("div",{className:"kin"},ranked.slice(1,3).map(r=>el("button",{type:"button",className:"who",onclick:()=>open3D(r.c,[r.c,...ranked.slice(1,3).map(x=>x.c).filter(x=>x!==r.c)])},pic(r.c),el("span",{},r.c.n,el("small",{},r.p+"%"))))),s.asNew?null:el("p",{className:"mid",style:"margin-top:14px"},first?"Теперь тебе открыты остальные. ":"",btn("link",`Все ${CHARS.length} сущности`,seeAll))),
     el("div",{className:"foot",style:"margin-top:26px"},btn("link","Пройти ещё раз",()=>startQuiz()),btn("link","Как работает тест",openHow),btn("link","На главную",()=>{Run.clear();home()}))));
   show("page",pg);Scene.to(.04);
@@ -483,12 +496,12 @@ function result(){
 const rankOf=z=>{const u=unit(z);return CHARS.map(c=>{const sim=dot(c.z,u);return{c,sim,p:pctOf(sim)}}).sort((a,b)=>b.sim-a.sim)};
 function mineView(){
   const l=myLast();if(!l)return home();
-  const c=byId(l.id),out=el("p",{className:"ok mid","aria-live":"polite"}),gid=Team.latest(),many=Team.list().length+Team.calls().length>1,old=collection();old.delete(c);const list=[...old.keys()];
+  const c=byId(l.id),out=el("p",{className:"ok mid","aria-live":"polite"}),old=collection();old.delete(c);const list=[...old.keys()];
   view={};nav("?me=1");root.style.setProperty("--c",c.col);
-  show("page",el("div",{className:"page"},panel(el("p",{className:"mid note"},"Моя сущность"),stage(c,beads(l.z)),el("h1",{className:"name"},c.n),el("p",{className:"mid"},tag(c)),el("p",{className:"pct"},el("b",{},l.p+"%"),"совпадение"),placeLine(c,l.p),
-    el("div",{className:"row"},btn("btn main","Сравнить с другом",()=>shareMe(c,l.p,l.z,out)),btn("btn","Картинка для сторис",()=>openStory(c,l.p,l.z)),btn("btn",many?"Мои компании":gid?"Моя компания":"Собрать компанию",()=>{if(many)return companies();if(gid)return openGroup(gid);setUrl();form(null)})),
-    el("p",{className:"mid note",style:"margin-top:12px"},"Друг откроет ссылку, пройдёт тест и увидит вас рядом."),out,
-    el("p",{className:"mid river"},RIVER[c.el]),...about(c),beast(c),why(l.z,c,rankOf(l.z)),mirrorBox(),character(l.z,c,l.p,rankOf(l.z)),
+  show("page",el("div",{className:"page"},panel(storyBtn(c,l.p,l.z),el("p",{className:"mid note"},"Моя сущность"),stage(c,beads(l.z)),el("h1",{className:"name"},c.n),el("p",{className:"mid"},tag(c)),el("p",{className:"pct"},el("b",{},l.p+"%"),"совпадение"),rareBox(c,l.z),
+    el("div",{className:"row mine"},btn("btn main","Сравнить с другом",()=>shareMe(c,l.p,l.z,out)),mirrorBtn()),
+    el("p",{className:"mid note",style:"margin-top:12px"},"Друг пройдёт тест, и вы увидите себя рядом. Или просто опишет тебя за минуту, без теста."),out,
+    el("p",{className:"mid river"},RIVER[c.el]),...about(c),beast(c),why(l.z,c,rankOf(l.z)),character(l.z,c,l.p,rankOf(l.z)),
     list.length?el("div",{className:"sec"},el("h3",{},"Кто проявлялся раньше"),el("div",{className:"grid"},list.map(x=>cell(x,old.get(x).p+"%",list)))):null,
     el("div",{className:"foot",style:"margin-top:26px"},btn("link",`Все ${CHARS.length} сущности`,seeAll),btn("link","Пройти ещё раз",()=>{setUrl();startQuiz()}),btn("link","На главную",home)))));
   Scene.to(.12);
@@ -606,40 +619,56 @@ const sndBtn=()=>{
     b.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500h3.500L12 5.500v13l-4.500-4H4z" fill="currentColor"/><path d="${on?"M15 9a4.500 4.500 0 0 1 0 6M17.500 6.500a8 8 0 0 1 0 11":"M15.500 9.500l5 5M20.500 9.500l-5 5"}"/></svg>`};
   paint();return b;
 };
-// ——— картинка для сторис: 1080×1920, рисуется прямо в браузере ———
+// ——— картинки, которыми хочется поделиться: рисуются прямо в браузере ———
+const SITEURL=BASE.replace(/^https?:\/\//,"").replace(/\/$/,"");
+async function canvasOf(W,H,shade,pics,spot){
+  const k=document.createElement("canvas");k.width=W;k.height=H;const x=k.getContext("2d"),im=s=>{const i=new Image();i.src=s;return i.decode().then(()=>i)};
+  const [sky,city,...P]=await Promise.all([im("bg/sky-m.webp"),im("bg/city-m.webp"),...pics.map(c=>im(`ents/big/${c.id}.webp`)),...["800 90px Tektur","600 40px Tektur","400 38px Onest","600 38px Onest"].map(f=>document.fonts.load(f,"Сущность"))]);
+  x.fillStyle="#070512";x.fillRect(0,0,W,H);
+  for(const i of [sky,city]){const s=Math.max(W/i.width,H/i.height),w=i.width*s,h=i.height*s;x.drawImage(i,(W-w)/2,H-h,w,h)}
+  const g=x.createLinearGradient(0,0,0,H);shade.forEach(([a,b])=>g.addColorStop(a,`rgba(7,5,18,${b})`));x.fillStyle=g;x.fillRect(0,0,W,H);if(spot)spot(x);x.textAlign="center";
+  return{x,P:P.slice(0,pics.length),
+    // строка, которая сама уменьшается, если не помещается
+    fit(t,y,font,px,w,col,X=W/2){do{x.font=font.replace("$",px);px-=3}while(x.measureText(t).width>w);x.fillStyle=col;x.fillText(t,X,y)},
+    call(t,y){const b=760;x.beginPath();x.moveTo(W/2-b/2,y);x.lineTo(W/2+b/2-26,y);x.lineTo(W/2+b/2,y+26);x.lineTo(W/2+b/2,y+104);x.lineTo(W/2-b/2+26,y+104);x.lineTo(W/2-b/2,y+78);x.closePath();x.fillStyle="#d7ff3e";x.fill();x.fillStyle="#0c0922";x.font="800 44px Tektur";x.fillText(t,W/2,y+68);x.fillStyle="#d9d3f3";x.font="600 32px Onest";x.fillText(SITEURL,W/2,y+156)},
+    blob:()=>new Promise((ok,no)=>k.toBlob(b=>b?ok(b):no(new Error("blob")),"image/jpeg",.92))};
+}
 async function storyBlob(c,p,z){
-  const W=1080,H=1920,k=document.createElement("canvas");k.width=W;k.height=H;const x=k.getContext("2d"),E=elOf(c);
-  const im=s=>{const i=new Image();i.src=s;return i.decode().then(()=>i)};
-  const [sky,city,big]=await Promise.all([im("bg/sky-m.webp"),im("bg/city-m.webp"),im(`ents/big/${c.id}.webp`),...["800 90px Tektur","600 40px Tektur","400 38px Onest","600 38px Onest"].map(f=>document.fonts.load(f,"Сущность"))]);
-  const cover=(i,y,h)=>{const s=Math.max(W/i.width,h/i.height),w=i.width*s,q=i.height*s;x.drawImage(i,(W-w)/2,y+h-q,w,q)};
-  x.fillStyle="#070512";x.fillRect(0,0,W,H);cover(sky,0,H);cover(city,0,H);
-  let g=x.createLinearGradient(0,0,0,H);[[0,.55],[.16,.35],[.42,.1],[.58,.72],[1,.94]].forEach(([a,b])=>g.addColorStop(a,`rgba(7,5,18,${b})`));x.fillStyle=g;x.fillRect(0,0,W,H);
-  g=x.createRadialGradient(W/2,720,60,W/2,720,520);g.addColorStop(0,"rgba(7,5,22,.9)");g.addColorStop(.55,c.col+"40");g.addColorStop(1,c.col+"00");x.fillStyle=g;x.fillRect(0,180,W,1080);
-  x.textAlign="center";x.fillStyle="#d9d3f3";x.font="600 46px Tektur";x.fillText("Во мне живёт",W/2,250);
-  x.drawImage(big,W/2-450,280,900,900);
-  const fit=(t,f,px,w)=>{do{x.font=f.replace("$",px);px-=3}while(x.measureText(t).width>w)};
-  x.shadowColor="#070512";x.shadowBlur=30;x.fillStyle="#fff";fit(c.n,"800 $px Tektur",136,940);x.fillText(c.n,W/2,1262);x.shadowBlur=0;
-  x.fillStyle=E[2];x.font="600 40px Tektur";x.fillText(`Стихия: ${E[1]}. Совпадение ${p}%`,W/2,1334);
+  const W=1080,K=await canvasOf(W,1920,[[0,.55],[.16,.35],[.42,.1],[.58,.72],[1,.94]],[c],x=>{const g=x.createRadialGradient(W/2,720,60,W/2,720,520);g.addColorStop(0,"rgba(7,5,22,.9)");g.addColorStop(.55,c.col+"40");g.addColorStop(1,c.col+"00");x.fillStyle=g;x.fillRect(0,180,W,1080)}),{x,fit}=K,r=Rare.of(z);
+  fit("Во мне живёт",250,"600 $px Tektur",46,940,"#d9d3f3");x.drawImage(K.P[0],W/2-450,280,900,900);
+  x.shadowColor="#070512";x.shadowBlur=30;fit(c.n,1262,"800 $px Tektur",136,940,"#fff");x.shadowBlur=0;
+  fit(r.lvl?`Совпадение ${p}%. Таких характеров 1 из ${r.n}`:`Стихия: ${elOf(c)[1]}. Совпадение ${p}%`,1334,"600 $px Tektur",40,940,elOf(c)[2]);
   const lines=[];x.font="400 40px Onest";let l="";for(const w of c.d.split(" ")){if(l&&x.measureText(l+w).width>860){lines.push(l.trim());l=""}l+=w+" "}lines.push(l.trim());
   x.fillStyle="#f4f1ff";lines.slice(0,3).forEach((t,i)=>x.fillText(t,W/2,1404+i*52));
   // две самые яркие черты
   let y=1404+Math.min(3,lines.length)*52+24;
   for(const i of strong(z).slice(0,2)){const v=pos(z[i]*15.5)/100,X=130,L=W-260;x.font="600 32px Onest";x.textAlign="left";x.fillStyle=v<.5?"#fff":"#9d93c4";x.fillText(TRAITS[i][1],X,y);x.textAlign="right";x.fillStyle=v>.5?"#fff":"#9d93c4";x.fillText(TRAITS[i][2],X+L,y);
     x.fillStyle="#2b2156";x.fillRect(X,y+18,L,9);x.fillStyle=c.col;x.fillRect(X+L*Math.min(.5,v),y+18,L*Math.abs(v-.5),9);x.fillRect(X+L*v-11,y+9,22,27);y+=78}
-  x.textAlign="center";const by=1690,bw=760;x.beginPath();x.moveTo(W/2-bw/2,by);x.lineTo(W/2+bw/2-26,by);x.lineTo(W/2+bw/2,by+26);x.lineTo(W/2+bw/2,by+104);x.lineTo(W/2-bw/2+26,by+104);x.lineTo(W/2-bw/2,by+78);x.closePath();x.fillStyle="#d7ff3e";x.fill();
-  x.fillStyle="#0c0922";x.font="800 44px Tektur";x.fillText("А кто живёт в тебе?",W/2,by+68);
-  x.fillStyle="#d9d3f3";x.font="600 32px Onest";x.fillText(BASE.replace(/^https?:\/\//,"").replace(/\/$/,""),W/2,by+156);
-  return new Promise((ok,no)=>k.toBlob(b=>b?ok(b):no(new Error("blob")),"image/jpeg",.92));
+  x.textAlign="center";K.call("А кто живёт в тебе?",1690);return K.blob();
 }
-function openStory(c,p,z){
-  const say=el("p",{className:"ok mid","aria-live":"polite"},"Рисую…"),box=el("div",{className:"story"}),s=sheet("Картинка для сторис",box,say);if(!s)return;
-  storyBlob(c,p,z).then(b=>{
-    if(!s.m.isConnected)return;
-    const name="moya-sushchnost.jpg",url=URL.createObjectURL(b),file=new File([b],name,{type:"image/jpeg"}),can=navigator.canShare&&navigator.canShare({files:[file]})&&matchMedia("(pointer:coarse)").matches;
-    const save=()=>{const a=el("a",{href:url,download:name});document.body.append(a);a.click();a.remove();say.textContent="Картинка сохранена. Добавь её в сторис и прикрепи ссылку на сайт."};
-    box.replaceChildren(el("img",{src:url,alt:`Моя сущность: ${c.n}, совпадение ${p}%`,width:1080,height:1920}));say.textContent=matchMedia("(pointer:coarse)").matches?"Картинку можно и просто зажать пальцем, чтобы сохранить.":"";
-    s.body.append(el("div",{className:"row"},can?btn("btn main","Отправить в сторис",()=>navigator.share({files:[file]}).catch(e=>{if(e&&e.name!=="AbortError")save()})):null,btn(can?"btn":"btn main","Скачать картинку",save)));
+// афиша: вся компания на одной картинке
+async function posterBlob(id,ms,fit){
+  const W=1080,H=1500,n=ms.length,rows=n<4?[n]:n<7?[Math.ceil(n/2),n>>1]:n<10?[Math.ceil(n/3),Math.ceil((n-Math.ceil(n/3))/2),n-Math.ceil(n/3)-Math.ceil((n-Math.ceil(n/3))/2)]:[3,4,3],K=await canvasOf(W,H,[[0,.8],[.2,.4],[.6,.45],[1,.95]],ms.map(ent)),{x}=K;
+  K.fit(Team.name(id)||"Наша компания",110,"600 $px Tektur",44,940,"#d9d3f3");x.shadowColor="#070512";x.shadowBlur=26;K.fit(fit.top[0],206,"800 $px Tektur",92,980,"#d7ff3e");x.shadowBlur=0;
+  const h=940/rows.length,s=Math.min(h-78,W/Math.max(...rows)*1.02,430);let i=0;
+  rows.forEach((k,r)=>{for(let q=0;q<k;q++,i++){const X=W*(q+.5)/k*(k<3?.72:.94)+W*(k<3?.14:.03),Y=256+r*h+(h-s-70)/2;x.drawImage(K.P[i],X-s/2,Y,s,s);x.shadowColor="#070512";x.shadowBlur=14;K.fit(who(ms[i]),Y+s+30,"700 $px Onest",36,W/k-24,"#fff",X);K.fit(ent(ms[i]).n,Y+s+66,"400 $px Onest",28,W/k-24,ent(ms[i]).col,X);x.shadowBlur=0}});
+  K.fit(`Связь ${fit.total}%. А кто живёт в тебе?`,1248,"600 $px Tektur",40,940,"#fff");K.call("Пройди тест",1300);return K.blob();
+}
+// показать картинку, скачать её или сразу отправить
+function picSheet(title,job,name,alt){
+  const say=el("p",{className:"ok mid","aria-live":"polite"},"Рисую…"),box=el("div",{className:"story"}),s=sheet(title,box,say);if(!s)return;
+  job().then(b=>{
+    if(!s.m.isConnected)return;const url=URL.createObjectURL(b),file=new File([b],name,{type:"image/jpeg"}),can=TOUCH&&navigator.canShare&&navigator.canShare({files:[file]});
+    const save=()=>{const a=el("a",{href:url,download:name});document.body.append(a);a.click();a.remove();say.textContent="Картинка сохранена. Добавь к ней ссылку на сайт."};
+    const i=el("img",{src:url,alt});box.replaceChildren(i);say.textContent=TOUCH?"Картинку можно и просто зажать пальцем, чтобы сохранить.":"";
+    s.body.append(el("div",{className:"row"},can?btn("btn main","Отправить",()=>navigator.share({files:[file]}).catch(e=>{if(e&&e.name!=="AbortError")save()})):null,btn(can?"btn":"btn main","Скачать картинку",save)));
   }).catch(()=>{say.textContent="Не получилось нарисовать. Проверь интернет и попробуй ещё раз."});
+}
+const openStory=(c,p,z)=>picSheet("Картинка для сторис",()=>storyBlob(c,p,z),"moya-sushchnost.jpg",`Моя сущность: ${c.n}, совпадение ${p}%`);
+// значок в углу: сделать картинку для сторис
+function storyBtn(c,p,z){
+  const b=btn("storyb","",()=>openStory(c,p,z));b.setAttribute("aria-label","Картинка для сторис");
+  b.innerHTML='<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" stroke-dasharray="11.500 4.800"/><path d="M16 10v12M10 16h12"/></svg><span>Сторис</span>';return b;
 }
 // ——— рисунки для вопросов с картинками ———
 const ART={
@@ -698,14 +727,19 @@ const Cloud=(()=>{
   // ответы друзей: место занимают один раз
   const looks=async id=>await ask(url(FB.looks,id))||{};
   const look=async(id,s,v)=>{try{await ask(url(FB.looks,id,"s"+s)+"?print=silent",{method:"PUT",body:JSON.stringify(v)});return true}catch(e){if(e.no)return false;throw e}};
+  // жизнь компании: вопросы друзей и ответы на них. Писать может только тот, у кого есть место в этой компании
+  const answers=async id=>await ask(url(FB.play,id,"a")+'?orderBy="$key"&limitToLast=20')||{},notes=async id=>await ask(url(FB.play,id,"l")+'?orderBy="$key"&limitToLast=20')||{};
+  const mine=async(path,v)=>{for(let a=0;;a++){const k=await auth();try{return await ask(url(FB.play,...path)+"?print=silent&auth="+k.t,{method:"PUT",body:JSON.stringify(v)})}catch(e){if(!e.no||a)throw e;mem.set(K,{...k,e:0})}}};
+  // номер вопроса начинается со времени, поэтому свежие всегда в конце
+  const answer=(id,k,slot,v)=>mine([id,"a",k,"s"+slot],v),note=async(id,v,old)=>{const k=old||Date.now().toString(36).padStart(8,"0").slice(-8)+code(4);await mine([id,"l",k],{...v,t:{".sv":"timestamp"}});return k};
   // связь бывает неровной: одна тихая повторная попытка
   const safe=async f=>{try{return await f()}catch(e){if(e.crowd)throw e;await wait(700+Math.random()*600);return f()}};
   const trouble=e=>e&&e.crowd?"Слишком много новых людей из одной сети сразу. Подожди пару минут или включи мобильный интернет.":"Нет связи с базой. Нажми ещё раз через несколько секунд.";
-  return{team,put,add,sums,last,looks,look,safe,trouble,uid:()=>(mem.get(K,null)||{}).u||null};
+  return{answers,notes,answer,note,team,put,add,sums,last,looks,look,safe,trouble,uid:()=>(mem.get(K,null)||{}).u||null};
 })();
 // ——— статистика: только числа, без имён ———
 const Stats=(()=>{
-  const mine=()=>mem.get("aew_mine",[]),none=()=>{const o={};for(const k in WAS)o[k]=typeof WAS[k]==="object"?{...WAS[k]}:WAS[k];return{...o,log:[]}};
+  const sum=o=>Object.values(o).reduce((a,b)=>a+b,0),mine=()=>mem.get("aew_mine",[]),none=()=>{const o={};for(const k in WAS)o[k]=typeof WAS[k]==="object"?{...WAS[k]}:WAS[k];return{...o,log:[]}};
   const cached=()=>mem.get("aew_stats",null)||none();
   const send=(id,p)=>Cloud.safe(()=>Cloud.add(["done","e/"+id,"p/p"+p],{c:id,p}));
   function visit(){
@@ -722,36 +756,133 @@ const Stats=(()=>{
     d.log=Object.values(l||{}).filter(x=>CHARS.some(c=>c.id===x.c)).sort((a,b)=>b.t-a.t);
     mem.set("aew_stats",d);return d;
   }
-  // что значит процент среди прошедших и как часто выпадает сущность. Редкость называем, только когда результатов хватает
-  function place(c,p,d){
-    const P=Object.entries(d.p).map(([k,n])=>[+k.slice(1),n]).sort((a,b)=>a[0]-b[0]),sum=P.reduce((s,x)=>s+x[1],0),low=P.reduce((s,[v,n])=>s+(v<p?n:v===p?n/2:0),0),k=Math.round(low/sum*10),all=Object.values(d.e).reduce((a,b)=>a+b,0);
-    let half=0;const mid=(P.find(x=>(half+=x[1])>=sum/2)||[p])[0],say=k>9?"Сильнее, чем почти у всех, кто прошёл тест.":k>5?`Сильнее, чем у ${k} из 10 прошедших тест.`:`Обычно выходит около ${mid}%.`;
-    return say+(all>=100?` «${c.n}» выпадает у ${Math.max(1,Math.round((d.e[c.id]||0)/all*100))} из 100.`:"");
+  // сколько раз сущность уже проявлялась. Свои прохождения не считаем: интересно, кто ещё такой
+  function here(c,d){
+    const all=sum(d.e),me=mine().filter(r=>r.id===c.id).length,k=(d.e[c.id]||0)-me;
+    return all<30?"":k<1?`Кроме тебя, «${c.n}» здесь пока никому не выпадала.`:`«${c.n}» здесь выпала ещё ${k} ${plural(k,"раз","раза","раз")} из ${all}.`;
   }
-  return{visit,record,load,cached,place,mine};
+  return{visit,record,load,cached,here,mine};
 })();
-// строка под процентом: сразу по сохранённым числам, потом по свежим
-function placeLine(c,p){const n=el("p",{className:"note mid place"},Stats.place(c,p,Stats.cached()));Stats.load().then(d=>{if(n.isConnected)n.textContent=Stats.place(c,p,d)}).catch(()=>{});return n}
 const nf=n=>Number(n||0).toLocaleString("ru-RU");
 const ago=ts=>{const s=Math.max(0,(Date.now()-ts)/1000);return s<90?"только что":s<3600?Math.round(s/60)+" мин назад":s<86400?Math.round(s/3600)+" ч назад":Math.round(s/86400)+" дн назад"};
+// чем люди отличаются друг от друга: номер оси, левая сторона, правая сторона
+const CROWD=[[5,"Общительные","Тихие"],[8,"Сумеречные","Светлые"],[9,"Тревожные","Спокойные"],[6,"Хаос","Порядок"],[1,"Колючие","Тёплые"],[4,"Чутьё","Расчёт"]];
 function openStats(){
-  const w=sheet("Статистика");if(!w)return;
-  let all=false;
-  const row=(c,n,max,end,log)=>el("div",{className:log?"srow log":"srow",style:`--k:${c.col}`},pic(c),el("span",{},c.n),el("i",{style:`--v:${max?Math.max(2,n/max*100):0}%`}),el("span",{},end)),tile=(v,t)=>el("div",{},el("b",{},nf(v)),t),h=t=>el("h3",{style:"margin-top:26px"},t);
+  const w=sheet("Кто сюда приходит");if(!w)return;
+  let all=false;const l=myLast(),me=l&&byId(l.id);
+  const h=(t,s)=>el("h3",{className:"doorh"},t,s?el("small",{},s):null),tile=(v,t)=>el("div",{},el("b",{},nf(v)),t);
+  const row=(c,n,max,end,log)=>el("div",{className:log?"srow log":"srow",style:`--k:${c.col}`},pic(c),el("span",{},c.n),el("i",{style:`--v:${max?Math.max(2,n/max*100):0}%`}),el("span",{},end));
   const draw=d=>{
-    const s=CHARS.map(c=>[c,d.e[c.id]||0]).sort((a,b)=>b[1]-a[1]),sum=s.reduce((a,x)=>a+x[1],0),been=s.filter(x=>x[1]),max=s[0][1],line=([c,n])=>row(c,n,max,`${nf(n)}, ${Math.round(n/sum*100)}%`),mine=Stats.mine();
-    const tiles=el("div",{className:"tiles"},tile(d.visits,plural(d.visits,"визит","визита","визитов")),tile(d.done,"прошли тест"),tile(been.length,`из ${CHARS.length} уже проявились`));
-    if(!isOpen())return w.body.replaceChildren(tiles,el("p",{style:"margin-top:20px"},"Кто выпадает чаще, а кто почти никогда, покажу после твоего теста."));
-    w.body.replaceChildren(...[tiles,
-      ...(d.log.length?[h("Последние результаты"),...d.log.map(r=>row(byId(r.c),r.p,100,`${r.p}%, ${ago(r.t)}`,true))]:[]),
-      ...(sum<100?[h("Уже проявлялись"),el("p",{className:"note"},`Рейтинг появится после ста результатов, пока их ${sum}.`),el("details",{open:all,ontoggle:e=>{all=e.target.open}},el("summary",{},"Показать всех"),el("div",{},been.map(line)))]:
-        [h("Чаще всего"),...s.slice(0,5).map(line),h("Реже всего"),...s.slice(-5).reverse().map(line),el("details",{open:all,ontoggle:e=>{all=e.target.open}},el("summary",{},"Все сущности"),el("div",{},s.map(line)))]),
-      ...(mine.length?[h("Твои прохождения"),...mine.slice(0,5).map(r=>{const c=byId(r.id);return c&&row(c,r.p,100,`${r.p}%, ${ago(r.ts)}`,true)})]:[]),
-      el("p",{className:"note",style:"margin-top:20px"},"Считаются только сущность и процент, без имён.")].filter(Boolean));
+    const s=CHARS.map(c=>[c,d.e[c.id]||0]).sort((a,b)=>b[1]-a[1]),sum=s.reduce((a,x)=>a+x[1],0),been=s.filter(x=>x[1]),none=s.filter(x=>!x[1]).map(x=>x[0]),part=n=>sum?Math.round(n/sum*100):0,times=n=>`${n} ${plural(n,"раз","раза","раз")}`,open=isOpen();
+    const sides=CROWD.map(([i,a,b])=>{const v=part(been.reduce((q,[c,n])=>q+n*(c.s[i]<0?1:c.s[i]>0?0:.5),0)),my=l?l.z[i]<0?0:1:-1,side=(k,t,p)=>el("span",{className:my===k?"my":""},el("b",{},p+"%"),my===k?t+", и ты":t);return el("div",{className:"vs2"},side(0,a,v),side(1,b,100-v),el("i",{style:`--v:${v}%`}))});
+    const E=ELS.map(e=>[e,been.reduce((q,[c,n])=>q+(c.el===e[0]?n:0),0)]).sort((a,b)=>b[1]-a[1]),els=E.map(([e,n])=>{const g=el("div",{className:"srow el"+(me&&me.el===e[0]?" my":""),style:`--k:${e[2]}`});g.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${GLYPH[e[0]]}"/></svg>`;g.append(el("span",{},e[1]),el("i",{style:`--v:${Math.max(2,n/E[0][1]*100)}%`}),el("span",{},part(n)+"%"));return g});
+    // с кем из тех, кто здесь был, легко, а с кем трудно
+    // у каждой сущности берём восемь разных людей: характеры внутри одной сущности тоже отличаются
+    const mate=(c,i)=>{const h=CHARS.indexOf(c),z=c.s.map((x,k)=>{const q=mixOf(`${c.id}${i}.${k}`)%1000/1000+mixOf(`${i}${c.id}-${k}`)%1000/1000+mixOf(`${k}~${c.id}${i}`)%1000/1000-1.5;return lim((x*.85+q*.9)*.59,-3,3)});return pairFit({uid:1,h:CHARS.indexOf(me),z:l.z},{uid:2,h,z}).total};
+    const F=me?been.map(([c,n])=>{const V=[...Array(8)].map((_,i)=>mate(c,i));return{c,n,V,v:Math.round(V.reduce((a,b)=>a+b,0)/8)}}).sort((a,b)=>b.v-a.v):[],share=f=>part(F.reduce((q,x)=>q+x.n*x.V.filter(f).length/8,0));
+    const r=me&&Rare.of(l.z);
+    const tiles=el("div",{className:"tiles"},tile(d.done,plural(d.done,"человек прошёл тест","человека прошли тест","человек прошли тест")),tile(been.length,`из ${CHARS.length} сущностей уже проявились`),d.c.crews?tile(d.c.crews,plural(d.c.crews,"компания собралась","компании собрались","компаний собралось")):null,d.c.asks?tile(d.c.asks,plural(d.c.asks,"вопрос задали друг о друге","вопроса задали друг о друге","вопросов задали друг о друге")):null);
+    w.body.replaceChildren(...[el("p",{},open?"Какие люди проходят этот тест и где среди них ты.":"Какие люди проходят этот тест. Пройди его, и увидишь, где среди них ты."),tiles,
+      ...(F.length?[h("Ты среди них"),el("div",{className:"facts"},
+        el("div",{style:`--k:${me.col}`},el("b",{},r.lvl?`${r.head}: 1 из ${r.n}`:r.head),el("p",{},`${r.say} ${Stats.here(me,d)}`)),
+        el("div",{style:"--k:var(--acid)"},el("b",{},`Легко поладить: ${share(v=>v>=65)} из 100`),el("p",{},`Ближе всего тебе «${F[0].c.n}»: обычно около ${F[0].v}%. Здесь такая сущность выпадала ${times(F[0].n)}.`)),
+        el("div",{style:"--k:var(--pink)"},el("b",{},share(v=>v<25)?`Придётся притираться: ${share(v=>v<25)} из 100`:"Почти со всеми просто"),el("p",{},`Труднее всего с сущностью «${F[F.length-1].c.n}»: обычно около ${F[F.length-1].v}%.`)))]:[]),
+      ...(sum?[h("Кого здесь больше"),...sides,h("Какая стихия впереди"),...els]:[]),
+      ...(open?[been.length?h("Проявляются чаще всего"):null,...been.slice(0,5).map(([c,n])=>row(c,n,s[0][1],times(n))),
+        none.length?h(`Ещё ни разу не проявились: ${none.length}`,"Может, кто-то из них живёт в твоём друге."):null,none.length?el("div",{className:"nobody"},none.map(c=>{const b=btn("","",()=>open3D(c,none));b.setAttribute("aria-label",c.n);b.append(pic(c));return b})):null,
+        none.length?el("div",{className:"row"},btn("btn sky","Позвать друзей",()=>{w.close();Run.leave();callFriends()})):null,
+        el("details",{open:all,ontoggle:e=>{all=e.target.open}},el("summary",{},"Все, кто проявлялся"),el("div",{},been.map(([c,n])=>row(c,n,s[0][1],times(n))))),
+        ...(d.log.length?[h("Недавно"),...d.log.map(r=>row(byId(r.c),0,1,ago(r.t),true))]:[]),
+        ...(Stats.mine().length>1?[h("Твои прохождения"),...Stats.mine().slice(0,5).map(r=>{const c=byId(r.id);return c&&row(c,0,1,`${r.p}%, ${ago(r.ts)}`,true)})]:[])]
+      :[el("p",{style:"margin-top:20px"},"Имена сущностей открою после теста, чтобы было честно."),el("div",{className:"row"},btn("btn main","Пройти тест",()=>{w.close();openMe()}))]),
+      el("p",{className:"note",style:"margin-top:20px"},`Посчитано по ${sum} ${plural(sum,"результату","результатам","результатам")}, без имён. Редкость взята из расчёта, а не из опроса.`)].filter(Boolean));
   };
   draw(Stats.cached());
   Stats.load().then(d=>w.m.isConnected&&draw(d)).catch(()=>{if(w.m.isConnected)w.body.append(el("p",{className:"note"},"Свежие цифры сейчас не загрузились. На тест это не влияет."))});
 }
+const PCTQ={"friend":[48.371,61.873,64.269,65.91,67.255,68.411,69.475,70.414,71.329,72.184,73.011,73.868,74.707,75.571,76.469,77.446,78.569,79.819,81.395,83.575,96.236],"love":[4.369,6.807,7.223,7.511,7.726,7.906,8.063,8.211,8.347,8.479,8.608,8.736,8.859,8.993,9.128,9.271,9.421,9.599,9.822,10.151,11.891],"flat":[2.48,4.254,4.65,4.921,5.14,5.332,5.504,5.66,5.812,5.954,6.088,6.224,6.356,6.49,6.627,6.772,6.925,7.095,7.308,7.615,8.969],"work":[3.099,5.116,5.459,5.68,5.858,6.019,6.168,6.308,6.44,6.578,6.715,6.848,6.976,7.104,7.23,7.367,7.511,7.673,7.87,8.15,9.598]};
+const SCENEK={"walk":[[0.613,0.096],[0.621,0.085],[0.639,0.076],[0.645,0.069],[0.656,0.066],[0.665,0.06],[0.666,0.058],[0.673,0.053],[0.678,0.052]],"trip":[[0.577,0.098],[0.609,0.087],[0.627,0.079],[0.645,0.073],[0.657,0.065],[0.665,0.061],[0.678,0.058],[0.684,0.055],[0.69,0.051]],"party":[[0.531,0.128],[0.566,0.119],[0.598,0.106],[0.622,0.096],[0.637,0.091],[0.652,0.084],[0.669,0.076],[0.675,0.075],[0.684,0.069]],"flat":[[0.685,0.09],[0.657,0.083],[0.636,0.076],[0.626,0.075],[0.614,0.07],[0.606,0.066],[0.597,0.067],[0.591,0.063],[0.588,0.061]],"zombie":[[0.508,0.102],[0.55,0.091],[0.576,0.084],[0.592,0.076],[0.597,0.069],[0.602,0.067],[0.605,0.063],[0.609,0.061],[0.61,0.058]],"biz":[[0.522,0.121],[0.558,0.106],[0.585,0.09],[0.598,0.08],[0.604,0.075],[0.606,0.068],[0.606,0.066],[0.606,0.064],[0.602,0.061]],"lift":[[0.515,0.13],[0.538,0.117],[0.556,0.107],[0.567,0.102],[0.584,0.092],[0.59,0.089],[0.597,0.084],[0.608,0.08],[0.613,0.075]],"camp":[[0.562,0.087],[0.59,0.077],[0.605,0.068],[0.622,0.062],[0.632,0.058],[0.64,0.052],[0.65,0.049],[0.655,0.047],[0.66,0.043]],"quest":[[0.551,0.102],[0.598,0.093],[0.626,0.088],[0.644,0.084],[0.654,0.077],[0.655,0.075],[0.658,0.076],[0.66,0.072],[0.658,0.074]],"cook":[[0.6,0.081],[0.625,0.084],[0.638,0.086],[0.647,0.088],[0.651,0.09],[0.648,0.092],[0.645,0.092],[0.646,0.093],[0.639,0.093]],"ikea":[[0.628,0.094],[0.635,0.088],[0.642,0.083],[0.64,0.081],[0.637,0.08],[0.631,0.079],[0.628,0.078],[0.62,0.077],[0.613,0.077]],"heist":[[0.521,0.112],[0.562,0.103],[0.592,0.09],[0.602,0.084],[0.611,0.081],[0.616,0.077],[0.614,0.077],[0.614,0.075],[0.612,0.074]],"island":[[0.519,0.08],[0.554,0.069],[0.579,0.062],[0.592,0.058],[0.61,0.052],[0.62,0.05],[0.628,0.046],[0.632,0.043],[0.64,0.042]],"wedding":[[0.553,0.114],[0.578,0.098],[0.595,0.088],[0.612,0.083],[0.624,0.075],[0.632,0.071],[0.645,0.066],[0.646,0.061],[0.654,0.06]],"band":[[0.593,0.116],[0.614,0.103],[0.636,0.096],[0.644,0.091],[0.646,0.091],[0.647,0.088],[0.646,0.089],[0.642,0.087],[0.635,0.083]],"mystery":[[0.464,0.097],[0.545,0.091],[0.59,0.083],[0.624,0.077],[0.655,0.074],[0.675,0.067],[0.692,0.067],[0.709,0.063],[0.721,0.057]],"cat":[[0.599,0.14],[0.612,0.126],[0.623,0.115],[0.627,0.109],[0.632,0.107],[0.637,0.1],[0.638,0.096],[0.634,0.092],[0.636,0.086]],"reality":[[0.522,0.099],[0.542,0.088],[0.555,0.077],[0.563,0.069],[0.566,0.061],[0.565,0.057],[0.566,0.053],[0.562,0.051],[0.562,0.05]],"space":[[0.547,0.111],[0.567,0.097],[0.586,0.084],[0.596,0.078],[0.608,0.069],[0.614,0.063],[0.62,0.059],[0.626,0.055],[0.629,0.053]],"marathon":[[0.61,0.095],[0.617,0.083],[0.619,0.076],[0.625,0.07],[0.625,0.062],[0.629,0.058],[0.63,0.052],[0.634,0.05],[0.635,0.046]],"tv":[[0.503,0.11],[0.568,0.104],[0.609,0.103],[0.632,0.102],[0.646,0.099],[0.658,0.097],[0.664,0.094],[0.668,0.096],[0.668,0.092]],"museum":[[0.536,0.107],[0.578,0.097],[0.604,0.088],[0.626,0.085],[0.643,0.08],[0.656,0.073],[0.668,0.07],[0.68,0.066],[0.684,0.063]],"repair":[[0.602,0.095],[0.602,0.083],[0.6,0.071],[0.605,0.064],[0.607,0.058],[0.609,0.055],[0.61,0.051],[0.612,0.047],[0.612,0.046]],"auction":[[0.492,0.114],[0.554,0.108],[0.595,0.098],[0.619,0.091],[0.637,0.089],[0.649,0.087],[0.668,0.082],[0.673,0.08],[0.676,0.075]],"snow":[[0.492,0.121],[0.534,0.108],[0.563,0.097],[0.582,0.093],[0.601,0.085],[0.612,0.079],[0.624,0.075],[0.635,0.069],[0.641,0.067]],"exam":[[0.548,0.118],[0.573,0.1],[0.591,0.088],[0.603,0.077],[0.613,0.074],[0.621,0.065],[0.629,0.061],[0.635,0.057],[0.642,0.056]]};
+const PARTM={"friend":{"m":[-2.462,-2.144,-2.833,-2.283,-2.079,-2.288,4.233,4.235,3.949,4.235,4.256,4.327],"w":[2.787,2.565,3.2,2.823,2.549,2.739,1.853,1.885,1.787,1.993,1.645,1.757],"k":4.293},"love":{"m":[2.155,1.068,0.78,1.34,1.069,0.765,0.723,0.682],"w":[0.633,0.286,0.209,0.487,0.335,0.219,0.209,0.234],"k":27.349},"flat":{"m":[1.968,1.34,0.765,0.801,0.684,0.501],"w":[0.75,0.487,0.219,0.214,0.234,0.161],"k":27.48},"work":{"m":[1.017,0.941,0.779,0.767,1.027,0.765,1.381],"w":[0.508,0.456,0.344,0.222,0.351,0.219,0.308],"k":29.811}};
+// ——— редкость характера: как часто сильные черты человека уживаются вместе ———
+// Берём шесть тысяч придуманных людей, у которых черты связаны так, как обычно бывает в жизни: тревога чаще ходит
+// с тонкой кожей, чем со спокойствием. Потом смотрим, у скольких сильны все те же черты, что у тебя. Чем больше черт выделяется, тем реже сочетание.
+const Rare=(()=>{
+  const LINK=[[0,5,-.35],[0,9,-.15],[0,7,.2],[1,2,.35],[1,8,.25],[1,11,.25],[2,11,.3],[2,5,-.2],[3,0,.3],[3,6,.3],[3,4,.2],[4,6,.4],[4,10,-.2],[4,11,-.2],[5,7,-.35],[5,8,-.3],[6,7,-.25],[6,9,.1],[7,8,.35],[7,11,-.15],[8,9,.45],[9,11,-.5],[10,11,.3],[10,6,-.25],[0,6,-.1],[1,5,-.15],[8,11,-.2]];
+  const NAME=[["неторопливость","скорость"],["колючесть","тепло"],["свобода","привязанность"],["нелюбовь к гонке","амбиции"],["чутьё","расчёт"],["общительность","любовь к тишине"],["хаос","порядок"],["серьёзность","лёгкость"],["сумеречный настрой","светлый настрой"],["тревога","спокойствие"],["здравый смысл","фантазия"],["толстая кожа","тонкая кожа"]];
+  const HEAD=["Знакомый характер","Нечастый характер","Редкий характер","Очень редкий характер"];
+  let people=null;
+  const crowd=()=>{
+    if(people)return people;
+    const M=[...Array(N)].map((_,i)=>[...Array(N)].map((_,j)=>+(i===j))),L=M.map(r=>r.map(()=>0));LINK.forEach(([a,b,v])=>M[a][b]=M[b][a]=v);
+    for(let i=0;i<N;i++)for(let j=0;j<=i;j++){let s=M[i][j];for(let k=0;k<j;k++)s-=L[i][k]*L[j][k];L[i][j]=i===j?Math.sqrt(s):s/L[j][j]}
+    let seed=7;const rnd=()=>(seed=seed*48271%2147483647)/2147483647,bell=()=>Math.sqrt(-2*Math.log(rnd()))*Math.cos(2*Math.PI*rnd());
+    return people=[...Array(6000)].map(()=>{const e=L.map(bell);return L.map(r=>r.reduce((s,x,k)=>s+x*e[k],0))});
+  };
+  // n: один из скольких, lvl: насколько это редко, say: одна фраза почему
+  function of(z){
+    const q=Math.hypot(...z)/Math.sqrt(N)||1,v=z.map(x=>x/q),o=strong(v).filter((i,k)=>k<2||k<5&&Math.abs(v[i])>1.05),P=crowd(),
+      n=P.length/Math.max(12,P.filter(p=>o.every(i=>p[i]*Math.sign(v[i])>=.05+.3*Math.min(2.4,Math.abs(v[i])))).length),
+      lvl=n>=250?3:n>=100?2:n>=45?1:0,t=o.slice(0,3).map(i=>NAME[i][v[i]>0?1:0]),list=t.length>2?`${t[0]}, ${t[1]} и ${t[2]}`:t.join(" и "),big=list[0].toUpperCase()+list.slice(1);
+    return{n:n>=500?500:Math.round(n/(n<50?5:n<200?10:50))*(n<50?5:n<200?10:50),lvl,head:HEAD[lvl],say:lvl>1?`${big} редко уживаются в одном человеке.`:lvl?`${big} вместе встречаются нечасто.`:"Похожих людей вокруг много, и своих найти легко."};
+  }
+  return{of};
+})();
+// под процентом: редкость и сколько таких уже было на сайте
+function rareBox(c,z){
+  const r=Rare.of(z),here=el("span",{},Stats.here(c,Stats.cached()));
+  Stats.load().then(d=>{if(here.isConnected)here.textContent=Stats.here(c,d)}).catch(()=>{});
+  return el("div",{className:"rare l"+r.lvl},el("p",{},r.lvl?[el("b",{},`1 из ${r.n}`),el("span",{},r.head)]:el("span",{},r.head)),el("p",{className:"note"},r.say," ",here),btn("link","Кто ещё сюда приходит",openStats));
+}
+// ——— одна пара, четыре жизни: друзья, пара, соседи, работа ———
+// Процент везде значит одно и то же: на сколько случайных пар из ста эти двое подходят друг другу лучше.
+const nearZ=(a,b,i)=>1-Math.min(1,Math.abs(a.z[i]-b.z[i])/3),bothZ=(a,b,i)=>lim(((a.z[i]+b.z[i])/2+2)/4,0,1),topZ=(a,b,i)=>lim((Math.max(a.z[i],b.z[i])+1)/3,0,1);
+const bossy=(a,b)=>1-lim(Math.min(sc(a,"A+W-"),sc(b,"A+W-"))/1.2,0,1),KIND={near:[nearZ,.75],both:[bothZ,.5],top:[topZ,.5],boss:[bossy,.9]};
+// [вид, черта, вес, если это держит, если это ломает, что с этим делать]
+const MODES={
+ friend:{n:"Друзья"},
+ love:{n:"Пара",c:"#ff4c9a",ask:"Если бы вы были парой",bond:["Зовите фотографа","Искрит как надо","Может выйти, если говорить","Красиво, но громко","Лучше останьтесь друзьями"],
+  p:[["near",2,3,"Близости вам нужно поровну. Никто не догоняет и никто не убегает.","Одному нужно «напиши, как доедешь», другому нужен воздух. Из-за этого и будут главные ссоры.","Договоритесь, сколько часов тишины ещё не считается концом света."],
+   ["both",1,2,"Вы оба умеете быть нежными и не стесняетесь этого.","Нежности мало у обоих. Любовь есть, но узнать о ней можно только из протокола.","Одно приятное слово в день вслух. Да, вслух."],
+   ["both",11,1.5,"Вы замечаете, что с другим не так, раньше, чем он это скажет.","Намёки тут не работают. «Всё нормально» оба поймут буквально.","Говорите прямо, чего хотите. Угадывать никто не будет."],
+   ["near",5,2,"Дома или в гости, вы хотите одного и того же.","Пятница: один уже в куртке, другой уже в пижаме.","Одна пятница в людях, следующая под пледом. Без торга."],
+   ["near",7,1.5,"Шутите на одном языке. Это держит дольше, чем красота.","Один шутит в момент, когда другой говорит серьёзно. Потом тишина на два дня.","Кодовая фраза «сейчас без шуток». И она правда работает."],
+   ["both",9,1.5,"Ссоры у вас короткие: никто не раздувает из них пожар.","Волнуетесь оба, поэтому любая мелочь за вечер вырастает до драмы.","После одиннадцати вечера ничего не выяснять. Утром половина исчезнет."],
+   ["near",8,1,"Настроение у вас ходит парой.","Один радуется, другой видит, где это кончится. Оба немного раздражают друг друга.","Не чините настроение другого. Просто посидите рядом."],
+   ["near",3,1,"Вы хотите от жизни примерно одного.","Один строит карьеру, другой гамак. Рано или поздно придётся выбирать адрес.","Раз в год садитесь и честно сверяйте планы."]],
+  duel:[["B+F+","Кто первый скажет «люблю»"],["B+C-","Кто больше ревнует"],["W+R-","Кто первый помирится"],["O+","Кто помнит дату знакомства"],["H-F+","Кто обидится на шутку"]]},
+ flat:{n:"Соседи",c:"#ffc46b",ask:"Если бы вы жили вместе",bond:["Продлевайте договор","Жить можно, и даже хорошо","Выживете по графику уборки","У каждого своя полка и своя правда","Через стену. Через толстую стену"],
+  p:[["near",6,3,"На порядок смотрите одинаково. Это спасает больше дружб, чем кажется.","Один моет сразу, другой «замачивает». Сковородка станет третьим жильцом.","Поделите дела письменно, пока вы ещё дружите."],
+   ["near",5,2,"Тишина и гости нужны вам в одних дозах.","Один зовёт гостей, другой прячется от них в ванной.","Гости только после сообщения «можно?». И можно ответить «нет»."],
+   ["both",9,1.5,"Сломался кран? Переживёте. Сосед сверлит? Тоже.","Любая поломка у вас превращается в чрезвычайное положение.","Повесьте на холодильник номер мастера. Большими цифрами."],
+   ["both",1,1.5,"Чай сделают на двоих, даже если не просили.","Записки на холодильнике будут без «пожалуйста».","Сначала «привет», потом «кто съел мой сыр»."],
+   ["near",0,1,"Утром не мешаете друг другу: скорость одна.","Один с утра поёт, другой с утра не человек.","До первого кофе разговоры запрещены законом."],
+   ["both",6,1,"Мусор выносится сам. То есть вами, но без напоминаний.","Кто вынесет мусор, вы будете выяснять до следующего мусора.","Заведите дежурство. Или бросайте жребий прямо на этом сайте."]],
+  duel:[["O-","Кто оставит посуду «до завтра»"],["S-","Кто приведёт гостей без спроса"],["T+","Кто займёт ванную первым"],["W-","Кто напишет злую записку"],["O-H+","Кто съест чужое и пошутит об этом"]]},
+ work:{n:"Работа",c:"#56e4ff",ask:"Если бы вы делали общее дело",bond:["Регистрируйте фирму","Сработаетесь","Нужен третий, кто будет решать","Дедлайн вас рассудит","Не давайте им общий бюджет"],
+  p:[["top",6,2,"Есть кому довести дело до конца.","Начнёте оба, закончить некому.","Каждому делу дату и одного ответственного. Одного!"],
+   ["top",4,2,"Кто-то из вас думает на три хода вперёд.","План вы напишете потом. Когда уже всё сломается.","Перед стартом десять минут на вопрос «что пойдёт не так»."],
+   ["top",10,1.5,"Идеи не кончатся.","Делаете хорошо, но как все. Придумать новое некому.","Раз в неделю приносите по одной глупой идее. Одна из них сработает."],
+   ["both",3,1.5,"Вам обоим это правда надо.","Гореть делом не хочет никто. К пятнице дело тоже остынет.","Поставьте цель на неделю. Маленькую, но с призом."],
+   ["near",0,1.5,"Скорость одна, поэтому никто никого не ждёт.","Один уже всё отправил, другой ещё открывает файл.","Быстрый начинает, медленный проверяет. Так вы нужны друг другу."],
+   ["both",9,1.5,"В аврале вы не кричите. Это редкость.","За день до сдачи паникуют оба. Работать в это время некому.","Срок ставьте на два дня раньше настоящего."],
+   ["boss",3,1.5,"Командиров не двое, и это счастье.","Два командира, ноль солдат. Каждый прав.","Поделите, кто за что отвечает, и не лезьте на чужую половину."]],
+  duel:[["A+W-","Кто станет начальником"],["O-","Кто сорвёт срок"],["R+O+","Кто сделает всё в последнюю ночь и спасёт"],["S-W+","Кто пойдёт говорить с клиентом"],["I+T+","Кто предложит всё переделать"]]}
+};
+const partV=(p,a,b)=>KIND[p[0]][0](a,b,p[1]);
+const rawOf=(k,a,b)=>{
+  if(k!=="friend")return MODES[k].p.reduce((s,p)=>s+p[2]*partV(p,a,b),0);
+  const d=Math.sqrt(HEART.reduce((s,i)=>s+(a.z[i]-b.z[i])**2,0)/HEART.length);
+  return lim(103-22*d,0,99)*.6+WORK.reduce((s,i)=>s+lim((Math.max(a.z[i],b.z[i])+1)/2.3,0,1),0)/WORK.length*99*.4;
+};
+const pctRaw=(k,v)=>{const Q=PCTQ[k];let i=0;while(i<19&&v>Q[i+1])i++;return Math.round(lim((i+lim((v-Q[i])/(Q[i+1]-Q[i]||1),0,1))*5,2,98))};
+const modePct=(k,a,b)=>pctRaw(k,rawOf(k,a,b));
+const step5=v=>v>=80?0:v>=60?1:v>=40?2:v>=20?3:4;
+// что держит и что ломает именно этот вариант жизни
+function modeFacts(k,a,b){
+  const L=MODES[k].p.map(p=>[(partV(p,a,b)-KIND[p[0]][1])*Math.sqrt(p[2]),p]).sort((x,y)=>y[0]-x[0]),up=L[0][1],dn=L[L.length-1][1];
+  return{hold:up[3],crack:dn[4],rule:dn[5]};
+}
+const tug=(key,a,b)=>Math.round(lim(50+(sc(a,key)-sc(b,key))*20,6,94));
 // ——— компания друзей ———
 // Записи лежат в своей базе (cloud.js), у компании десять мест: s1…s10. Человека отличает его собственный номер, а не ссылка.
 const Team=(()=>{
@@ -836,15 +967,14 @@ const HOLE={0:"Некому поджечь. Начинать будете дол
 // роль: какие черты и в какую сторону
 const ROLES=[["Искра",[[0,1],[5,-1]],"делает первый шаг, пока остальные думают"],["Навигатор",[[4,1],[6,1]],"держит план и видит, где он треснет"],["Сердце",[[1,1],[11,1]],"следит, чтобы всем внутри было нормально"],["Якорь",[[2,1],[9,1]],"держит всех вместе и не паникует"],["Настроение",[[7,1],[8,1]],"спасает вечер, когда всё пошло не так"],["Генератор",[[3,1],[10,1]],"приносит идеи, от которых не отвертеться"],["Свобода",[[2,-1],[6,-1]],"напоминает, что любой план можно отменить"],["Тихая гавань",[[5,1],[8,-1]],"слышит то, о чём остальные промолчали"],["Тормоза",[[0,-1],[9,-1]],"вовремя спрашивает, точно ли это хорошая идея"],["Честность",[[1,-1],[7,-1]],"говорит вслух то, что все подумали"]];
 const ASK=[[0,1,"Кто первым скажет «поехали»"],[0,-1,"Кого придётся ждать у подъезда"],[1,1,"Кому писать, когда совсем плохо"],[1,-1,"Кто скажет правду про твою причёску"],[2,1,"Кто приедет в три часа ночи"],[2,-1,"Кто может пропасть на месяц и вернуться как ни в чём не бывало"],[3,1,"Чьё имя однажды узнают все"],[4,1,"У кого есть план Б, В и Г"],[4,-1,"Кто купит билеты, не посмотрев дату"],[5,1,"Кто уйдёт с вечеринки не прощаясь"],[5,-1,"Кто знает по имени всех в этом баре"],[6,1,"Кто придёт вовремя"],[6,-1,"Кто потеряет ключи, найдя их"],[7,1,"Кто рассмешит в самый неподходящий момент"],[8,1,"Кто скажет «всё получится», и ему поверят"],[8,-1,"С кем можно помолчать о грустном"],[9,1,"Кому доверить кнопку «запуск»"],[9,-1,"Кто трижды проверит, выключен ли утюг"],[10,1,"Чья идея окажется самой безумной"],[11,1,"Кто заметит, что ты не в порядке"]];
-const bandT=v=>v>=80?"Редкая сборка. Берегите её.":v>=70?"Сильная компания: есть и тепло, и толк.":v>=60?"Держитесь крепко. Паре связей нужно внимание.":v>=50?"Компания на характере: будет громко, но интересно.":"Вы очень разные. Тем ценнее, что вы вместе.";
 const who=m=>m.name||`Гость ${m.slot}`,ent=m=>CHARS[m.h];
 // сходство шести душевных черт и то, как двое прикрывают друг друга в деле, сложены в один процент
 function pairFit(a,b){
   const all=[...Array(N).keys()],d=Math.sqrt(HEART.reduce((s,i)=>s+(a.z[i]-b.z[i])**2,0)/HEART.length),friend=Math.round(lim(103-22*d,10,99));
   const work=Math.round(lim(WORK.reduce((s,i)=>s+lim((Math.max(a.z[i],b.z[i])+1)/2.3,0,1),0)/WORK.length*99,10,99));
-  const com=all.map(i=>[a.z[i]*b.z[i]>0?Math.min(Math.abs(a.z[i]),Math.abs(b.z[i])):0,i]).sort((x,y)=>y[0]-x[0])[0],df=all.map(i=>[Math.abs(a.z[i]-b.z[i]),i]).sort((x,y)=>y[0]-x[0])[0];
+  const K=pk({a,b}),com=near2(all.map(i=>[a.z[i]*b.z[i]>0?Math.min(Math.abs(a.z[i]),Math.abs(b.z[i])):0,i]),.3,K+"c"),df=near2(all.map(i=>[Math.abs(a.z[i]-b.z[i]),i]),1.1,K+"d");
   const lack=WORK.map(i=>[Math.max(a.z[i],b.z[i]),i]).sort((x,y)=>x[0]-y[0])[0];
-  return{a,b,friend,work,total:Math.round(friend*.6+work*.4),common:com[0]>.3?com[1]:null,diff:df[0]>1.1?df[1]:null,lack:lack[0]<-.4?lack[1]:null};
+  return{a,b,friend,work,total:modePct("friend",a,b),common:com[0]>.3?com[1]:null,diff:df[0]>1.1?df[1]:null,lack:lack[0]<-.4?lack[1]:null};
 }
 function groupFit(ms){
   const pairs=[];ms.forEach((a,i)=>ms.slice(i+1).forEach((b,j)=>pairs.push({...pairFit(a,b),i,j:i+1+j})));pairs.sort((x,y)=>y.total-x.total);
@@ -858,29 +988,34 @@ function groupFit(ms){
   const ask=ASK.map(([i,k,q])=>{const s=[...ms].sort((a,b)=>(b.z[i]-a.z[i])*k);return{q,m:s[0],gap:(s[0].z[i]-(s[1]?s[1].z[i]:0))*k}}).sort((a,b)=>b.gap-a.gap),pick=[];
   for(const m of ms){const a=ask.find(x=>x.m===m&&!pick.includes(x));if(a)pick.push(a)}
   for(const a of ask)if(pick.length<Math.max(4,Math.min(6,ms.length))&&!pick.includes(a))pick.push(a);
-  return{pairs,total:pairs.length?Math.round(pairs.reduce((s,p)=>s+p.total,0)/pairs.length):0,top:SQUAD[mean[0][1]][mean[0][0]>0?0:1],roles:best.o.map((r,k)=>[ROLES[r],ms[k]]),lack:lack[0]<0?lack[1]:null,ask:pick};
+  return{pairs,total:pairs.length?Math.round(pairs.reduce((s,p)=>s+p.total,0)/pairs.length):0,top:vr(SQUAD[mean[0][1]][mean[0][0]>0?0:1],"top"),roles:best.o.map((r,k)=>[[ROLES[r][0],ROLES[r][1],vr(ROLES[r][2],"r"+r)],ms[k]]),lack:lack[0]<0?lack[1]:null,ask:pick};
 }
-// десятая часть, пятая и так далее: проценты 60 000 случайных пар в расчёте
-const USUAL=[56,59,62,64,66,68,70,73,76];
-const bond=v=>v>=76?"Свои с первого слова":v>=70?"Вам хорошо вместе":v>=62?"Есть контакт":v>=54?"Разные, и это интересно":"Противоположности";
-const rare=v=>{const k=USUAL.filter(x=>v>x).length;return k>=6?`Это больше, чем у ${k} случайных пар из 10.`:k>=2?"Как у большинства: обычно выходит от 59 до 73%.":"Это меньше обычного. Скучно вам точно не будет."};
-const together=f=>f.friend>=68&&f.work>=68?"Всё подряд: и отдыхать, и затевать общее дело. Вы и ладите, и прикрываете слабые места друг друга.":f.friend>=f.work+6?"Болтать, гулять, ездить куда глаза глядят. Рядом вам легче, чем за общей работой.":f.work>=f.friend+6?"Делать что-то общее. Один проект сблизит вас быстрее десяти вечеринок.":"Начать с малого: один вечер, одно дело на двоих. Дальше станет понятно.";
+const BOND=["Свои с первого слова","Вам хорошо вместе","Разные, но контакт есть","Общаться можно. Дозами","Кошка и пылесос"],bond=(v,k)=>(k&&MODES[k].bond||BOND)[step5(v)];
+const rare=v=>v>=50?`Вы подходите друг другу лучше, чем ${v} из 100 случайных пар.`:`${100-v} из 100 случайных пар подходят друг другу лучше. Бывает.`;
+const together=(f,K)=>{const v=f.total,w=modePct("work",f.a,f.b);return vr(toget[v<35&&w<50?0:v>=60&&w>=60?1:v>=w+10?2:w>=v+10?3:4],K+"t")};
 function countUp(n,v){
   if(RM||!("IntersectionObserver" in window))return;n.textContent="0%";
   const io=new IntersectionObserver(e=>{if(!e[0].isIntersecting)return;io.disconnect();const t0=performance.now(),f=t=>{const k=Math.min(1,Math.max(0,(t-t0)/900));n.textContent=Math.round(v*(1-(1-k)**3))+"%";if(k<1)requestAnimationFrame(f)};requestAnimationFrame(f)});io.observe(n);
 }
 function pairView(a,b,f=pairFit(a,b)){
   const A=ent(a),B=ent(b),ix=[A,B].map(c=>ELS.indexOf(elOf(c))).sort((x,y)=>x-y),[p,q]=ix.map(i=>ELS[i]),ord=[...Array(N).keys()].sort((x,y)=>Math.abs(b.z[y]-a.z[y])-Math.abs(b.z[x]-a.z[x]));
-  const side=(m,c)=>el("button",{type:"button",className:"mid",style:`--k:${c.col}`,onclick:()=>open3D(c,A===B?[A]:[A,B])},el("img",{src:`ents/big/${c.id}.webp`,alt:"",loading:"lazy"}),el("b",{},who(m)),el("span",{className:"note"},c.n));
-  const num=el("div",{className:"score",role:"img","aria-label":`Совместимость ${f.total}%`},f.total+"%"),card=(k,t,x)=>el("div",{style:`--k:${k}`},el("b",{},t),el("p",{},x));countUp(num,f.total);
-  return el("div",{className:"pv"},el("div",{className:"vs duo",style:`--a:${A.col};--b:${B.col}`},side(a,A),num,side(b,B)),
-    el("p",{className:"bond"},bond(f.total)),el("p",{className:"mid note"},rare(f.total)),
-    el("p",{className:"mid chem"},PAIRS[p[0]+"+"+q[0]]),
-    el("div",{className:"facts"},
-      f.common!=null?card("var(--acid)","Что вас сближает",COMMON[f.common][a.z[f.common]>0?0:1]):null,
-      f.diff!=null?card("var(--pink)","Где искрит",DIFF[f.diff]):null,
-      card("var(--cyan)","Что делать вместе",together(f)),
-      f.lack!=null?card("#a58bff","Чего не хватает",HOLE[f.lack].replace("Волнуются все","Волнуетесь оба")):null),
+  const K=pk({a,b}),side=(m,c)=>el("button",{type:"button",className:"mid",style:`--k:${c.col}`,onclick:()=>open3D(c,A===B?[A]:[A,B])},el("img",{src:`ents/big/${c.id}.webp`,alt:"",loading:"lazy"}),el("b",{},who(m)),el("span",{className:"note"},c.n));
+  const num=el("div",{className:"score",role:"img"}),card=(k,t,x)=>el("div",{style:`--k:${k}`},el("b",{},t),el("p",{},x)),body=el("div",{className:"pbody"});
+  const bar=el("div",{className:"modes",role:"group","aria-label":"Кем вы могли бы быть"},Object.entries(MODES).map(([k,M])=>el("button",{type:"button","data-k":k,onclick:()=>draw(k)},el("b",{},modePct(k,a,b)+"%"),M.n)));
+  function draw(k){
+    const v=modePct(k,a,b);mem.set("aew_mode",k);[...bar.children].forEach(x=>x.setAttribute("aria-pressed",x.dataset.k===k));num.setAttribute("aria-label",`Совместимость ${v}%`);num.textContent=v+"%";num.classList.toggle("bad",v<40);countUp(num,v);
+    const head=[el("p",{className:"bond"},vr(bond(v,k),K+k)),el("p",{className:"mid note"},rare(v)),whyBox(k,a,b)];
+    if(k==="friend")return body.replaceChildren(...head,el("p",{className:"mid chem"},vr(PAIRS[p[0]+"+"+q[0]],K+"p")),el("div",{className:"facts"},
+      f.common!=null?card("var(--acid)","Что вас сближает",vr(COMMON[f.common][a.z[f.common]>0?0:1],K+"c")):null,
+      f.diff!=null?card("var(--pink)","Где искрит",vr(DIFF[f.diff],K+"d")):null,
+      card("var(--cyan)","Что делать вместе",together(f,K)),
+      f.lack!=null?card("#a58bff","Чего не хватает",vr(HOLE2[f.lack],K+"h")):null));
+    const M=MODES[k],F=modeFacts(k,a,b);
+    body.replaceChildren(...head,el("div",{className:"facts"},card("var(--acid)","На чём держится",vr(F.hold,K+k+1)),card("var(--pink)","Обо что сломается",vr(F.crack,K+k+2)),card("var(--cyan)","Правило для двоих",vr(F.rule,K+k+3))),
+      el("h3",{className:"tugh"},"Кто из вас двоих"),el("div",{className:"tugs"},some(M.duel,5,K+k,x=>x[1]).map(([key,t])=>{const s=tug(key,a,b);return el("div",{className:"tug",style:`--a:${A.col};--b:${B.col};--s:${s}%`},el("p",{},t),el("div",{className:"tl2"},el("b",{className:s>=50?"on":""},`${who(a)} ${s}%`),el("b",{className:s<50?"on":""},`${100-s}% ${who(b)}`)),el("i",{}))})),...(k==="love"?[el("h3",{className:"tugh"},"Если вы правда пара"),coupleBox(a,b,{id:view.group})]:[]));
+  }
+  draw(MODES[mem.get("aew_mode","friend")]?mem.get("aew_mode","friend"):"friend");
+  return el("div",{className:"pv"},el("div",{className:"vs duo",style:`--a:${A.col};--b:${B.col}`},side(a,A),num,side(b,B)),bar,body,
     el("details",{},el("summary",{},"Ваши 12 черт рядом"),el("div",{},legend(who(a),who(b)),el("div",{className:"traits"},ord.map(i=>traitRow(i,pos(a.z[i]*15.5),pos(b.z[i]*15.5),Math.abs(a.z[i]-b.z[i])<.6?"рядом":""))))));
 }
 
@@ -907,23 +1042,21 @@ function netMap(ms,fit,o={}){
   if(free)box.append(el(o.call?"button":"div",{className:"node",type:"button",onclick:o.call,style:`left:${P[n][0]}%;top:${P[n][1]}%`},el("span",{className:"pic free"},"+"),el("b",{},o.call?"Позвать":"Твоё место")));
   return box;
 }
-const pn=p=>`${who(p.a)} и ${who(p.b)}, ${p.total}%`;
 let pollT=0;
 // всё, что можно узнать о компании: карта с видами связей и вкладки
 function inside({ms,fit,size,me,fresh,call}){
-  const n=ms.length,rs=SCENES.map(S=>scene(ms,S)).sort((a,b)=>b.p-a.p),best=rs[0],worst=rs[rs.length-1],W=whoCards(ms),D=duos(fit),L0=LINES.map(L=>L.id==="spark"?{...L,both:1}:L),lines=L0.map(L=>L.id==="bond"?null:arrows(ms,fit,L));
-  rs.sort((a,b)=>(b.S.id==="walk")-(a.S.id==="walk")||b.p-a.p); // прогулка всегда первая, дальше от лучшего к рискованному
+  const n=ms.length,rs=scenesOf().map(S=>scene(ms,S)).sort((a,b)=>b.p-a.p),best=rs[0],worst=rs[rs.length-1],W=whoCards(ms),D=duos(fit),L0=linesOf().map(L=>L.id==="spark"?{...L,both:1}:L),lines=L0.map(L=>L.id==="bond"?null:arrows(ms,fit,L));
   const two=(a,b)=>el("span",{className:"twop"},pic(ent(a)),pic(ent(b)));
   const pair=p=>{
     const rows=L0.flatMap((L,i)=>lines[i]?lines[i].filter(r=>r.p===p).map(r=>el("div",{style:`--k:${L.c}`},el("b",{},`${L.n}: ${who(r.a)} ${L.both?"и":"→"} ${who(r.b)}`),el("p",{},r.x))):[]),aw=D.filter(d=>d.p===p);
     sheet(`${who(p.a)} и ${who(p.b)}`,pairView(p.a,p.b,p),aw.length?el("div",{className:"sec"},el("h3",{},"Награды пары"),aw.map(d=>el("p",{},el("b",{},d.t+". "),d.x))):null,rows.length?el("div",{className:"sec"},el("h3",{},"Линии между вами"),el("div",{className:"facts"},rows)):null);
   };
   const person=m=>{
-    const c=ent(m),i=strong(m.z)[0],up=m.z[i]>0,mine=fit.pairs.filter(p=>p.a===m||p.b===m),ot=p=>p.a===m?p.b:p.a,rest=ms.filter(x=>x!==m),wins=W.flat().filter(q=>q.m===m).sort((a,b)=>b.gap-a.gap).slice(0,4),role=fit.roles.find(r=>r[1]===m);
+    const c=ent(m),i=near2(strong(m.z).slice(0,3).map(i=>[Math.abs(m.z[i]),i]),0,"s"+m.uid)?.[1]??strong(m.z)[0],up=m.z[i]>0,mine=fit.pairs.filter(p=>p.a===m||p.b===m),ot=p=>p.a===m?p.b:p.a,rest=ms.filter(x=>x!==m),wins=W.flat().filter(q=>q.m===m).sort((a,b)=>b.gap-a.gap).slice(0,4),role=fit.roles.find(r=>r[1]===m);
     const card=(k,t,x)=>el("div",{style:`--k:${k}`},el("b",{},t),el("p",{},x));let lose=null;
     if(rest.length>1){const d=rs.map(r=>[r.p-scene(rest,r.S).p,r]).sort((a,b)=>b[0]-a[0])[0];if(d[0]>3)lose=card("#ff8a3c","Без этого человека",`«${d[1].S.n}» упадёт с ${d[1].p} до ${d[1].p-d[0]}%.`)}
     const s=sheet(who(m),el("div",{className:"vs one"},el("img",{src:`ents/big/${c.id}.webp`,alt:""})),el("p",{className:"mid"},el("b",{},c.n),role?`. Роль: ${low(role[0][0])}, ${role[0][2]}`:""),
-      el("div",{className:"facts"},card("var(--acid)","Суперсила",ABOUT[i][up?1:0]),card("var(--pink)","Обратная сторона",ABOUT[i][up?3:2]),mine[0]?card("var(--cyan)","Ближе всех",`${who(ot(mine[0]))}, ${mine[0].total}%. ${bond(mine[0].total)}.`):null,mine.length>1?card("#ff5a4a","Искрит чаще всего",`${who(ot(mine[mine.length-1]))}, ${mine[mine.length-1].total}%.`):null,lose),
+      el("div",{className:"facts"},card("var(--acid)","Суперсила",vr(ABOUT[i][up?1:0],m.uid+1)),card("var(--pink)","Обратная сторона",vr(ABOUT[i][up?3:2],m.uid+2)),mine[0]?card("var(--cyan)","Ближе всех",`${who(ot(mine[0]))}, ${mine[0].total}%. ${vr(bond(mine[0].total),pk(mine[0]))}.`):null,mine.length>1?card("#ff5a4a","Искрит чаще всего",`${who(ot(mine[mine.length-1]))}, ${mine[mine.length-1].total}%.`):null,lose),
       wins.length?el("div",{className:"sec"},el("h3",{},"В этой компании первое место за"),el("ul",{className:"wins"},wins.map(q=>el("li",{},q.q)))):null,
       el("div",{className:"row"},btn("btn","Рассмотреть в 3D",()=>open3D(c,ms.map(ent).filter((x,q,a)=>a.indexOf(x)===q)))));
   };
@@ -931,29 +1064,32 @@ function inside({ms,fit,size,me,fresh,call}){
   const bar=(items,on,cur)=>{const b=el("div",{className:"filters"},items.map(([t,e],i)=>el("button",{type:"button",style:e?`--e:${e}`:"","aria-pressed":i===cur,onclick:x=>{[...b.children].forEach((q,j)=>q.setAttribute("aria-pressed",j===i));const t=x.currentTarget;b.scrollTo({left:t.offsetLeft-b.offsetLeft-b.clientWidth/2+t.offsetWidth/2,behavior:RM?"auto":"smooth"});on(i)}},t)));on(cur);return b};
   const row=(p,t,s)=>el("button",{type:"button",className:"who",onclick:()=>pair(p)},two(p.a,p.b),el("span",{},t,el("small",{},s)));
   const kinds=bar(L0.map(L=>[L.n,L.c]),i=>{
-    const L=L0[i],A=lines[i];map.wire(L,A);say.textContent=L.t;let head=null;
-    if(!A){const P=fit.pairs,r=p=>row(p,`${who(p.a)} и ${who(p.b)}`,`${p.total}%. ${bond(p.total)}`);if(P.length<4)list.replaceChildren(...P.map(r));else list.replaceChildren(r(P[0]),r(P[P.length-1]),el("details",{},el("summary",{},`Все связи: ${P.length}`),el("div",{className:"chips"},P.slice(1,-1).map(r))));return}
+    const L=L0[i],A=lines[i];map.wire(L,A);say.textContent=vr(L.t,"lt"+L.id);let head=null;
+    if(!A){const P=fit.pairs,r=p=>row(p,`${who(p.a)} и ${who(p.b)}`,`${p.total}%. ${vr(bond(p.total),pk(p))}`);if(P.length<4)list.replaceChildren(...P.slice(1,-1).map(r));else list.replaceChildren(el("details",{},el("summary",{},`Все связи: ${P.length}`),el("div",{className:"chips"},P.map(r))));return}
     if(L.top&&n>2){const c=new Map();A.forEach(r=>{const h=L.from?r.a:r.b;c.set(h,(c.get(h)||0)+1)});const t=[...c].sort((a,b)=>b[1]-a[1])[0];if(t[1]>1&&t[1]*2>=n)head=el("p",{className:"lead2"},L.top+": ",el("b",{},who(t[0])))}
     list.replaceChildren(...[head,...A.map(r=>row(r.p,`${who(r.a)} ${L.both?"и":"→"} ${who(r.b)}`,r.x))].filter(Boolean));
   },0);
   // вкладки
   const hold=el("div",{className:"tab"});
   const scen=()=>{const card=el("div",{className:"scen"});
-    const b=bar(rs.map(r=>[el("span",{},r.S.n," ",el("i",{},r.p+"%"))]),i=>{const r=rs[i],lines=story(ms,r),end=r.S.e[r.p>=72?0:r.p>=50?1:2];
-      card.replaceChildren(...[el("div",{className:"shead"},el("b",{className:"num"},r.p+"%"),el("div",{},el("h3",{},nice(r.p)),el("p",{className:"note"},r===best?"Лучшее, что вы можете сделать вместе":r===worst?"Самое рискованное из всего списка":r.S.n))),
-        el("ul",{className:"why"},r.good.slice(0,r.p>=50?3:1).map(g=>el("li",{className:"plus"},NEED[g.k][1])),r.bad.slice(0,r.p>=72?1:3).map(g=>el("li",{className:"minus"},NEED[g.k][2]))),
+    const b=bar(rs.map(r=>[el("span",{},r.S.n," ",el("i",{},r.p+"%"))]),i=>{const r=rs[i],lines=story(ms,r),end=endOf(r,"e"+r.S.id);
+      card.replaceChildren(...[el("div",{className:"shead"},el("b",{className:"num"},r.p+"%"),el("div",{},el("h3",{},vr(nice(r.p),"n"+r.S.id)),el("p",{className:"note"},r===best?"Лучшее, что вы можете сделать вместе":r===worst?"Вот этого лучше не делать":r.S.n))),
+        el("ul",{className:"why"},r.good.slice(0,r.p>=38?3:1).map(g=>el("li",{className:"plus"},vr(NEED[g.k][1],r.S.id+g.k))),r.bad.slice(0,r.p>=65?1:3).map(g=>el("li",{className:"minus"},vr(NEED[g.k][2],r.S.id+g.k)))),
         el("ol",{className:"tl"},lines.map(l=>el("li",{},el("time",{},l.t),el("p",{},l.A?tell(l.x,l.A,l.B):l.x)))),el("p",{className:"fin"},end),
-        r.bad.length?el("p",{className:"fix"},el("b",{},"Чтобы было круче. "),NEED[r.bad[0].k][3]):null].filter(Boolean))},0);
+        r.bad.length?el("p",{className:"fix"},el("b",{},"Чтобы было круче. "),vr(NEED[r.bad[0].k][3],r.S.id)):null].filter(Boolean))},0);
     return[el("p",{className:"lead2"},"Лучше всего вам подойдёт: ",el("b",{},best.S.n),`, ${best.p}%. Рискованнее всего: `,el("b",{},worst.S.n),`, ${worst.p}%.`),b,card]};
   const whoTab=()=>{const g=el("div",{className:"qs"});let k=0;const more=btn("btn","Ещё вопросы",()=>add()),add=()=>{W.slice(k,k+5).forEach(c=>g.append(el("div",{className:"qpair"},c.map(q=>el("div",{},pic(ent(q.m)),el("p",{},q.q,el("b",{},who(q.m))))))));k+=5;more.hidden=k>=W.length};add();return[g,el("div",{className:"row"},more)]};
-  const places=()=>{const g=el("div",{className:"rank"});return[bar(PLACES.map(p=>[p[0]]),i=>{const [t,k,a,b]=PLACES[i],Q=ladder(ms,k);g.replaceChildren(...Q.map((x,j)=>el("div",{style:`--k:${ent(x.m).col}`},el("i",{className:"pl"},j+1),pic(ent(x.m)),el("div",{},el("p",{},el("b",{},who(x.m)),el("span",{},placePct(x.v)+"%")),el("div",{className:"bar2"},el("i",{style:`width:${placePct(x.v)}%`})),j===0?el("small",{},x.v>0?a:"Первое место, но рекордов тут нет."):j===Q.length-1?el("small",{},x.v<0?b:"Последнее место, но и это много."):null))))},0),g]};
+  const places=()=>{const PL=some(PLACES,8,"pl",x=>x[0]),g=el("div",{className:"rank"});return[bar(PL.map(p=>[p[0]]),i=>{const [t,k,a,b]=PL[i],Q=ladder(ms,k);g.replaceChildren(...Q.map((x,j)=>el("div",{style:`--k:${ent(x.m).col}`},el("i",{className:"pl"},j+1),pic(ent(x.m)),el("div",{},el("p",{},el("b",{},who(x.m)),el("span",{},placePct(x.v)+"%")),el("div",{className:"bar2"},el("i",{style:`width:${placePct(x.v)}%`})),j===0?el("small",{},x.v>0?a:"Первое место, но рекордов тут нет."):j===Q.length-1?el("small",{},x.v<0?b:"Последнее место, но и это много."):null))))},0),g]};
   const duoTab=()=>{const t=n>3?bestTrio(ms,fit):null;return[el("div",{className:"chips"},D.map(d=>el("button",{type:"button",className:"who duoc",onclick:()=>pair(d.p)},two(d.p.a,d.p.b),el("span",{},d.t,el("small",{},el("b",{},`${who(d.p.a)} и ${who(d.p.b)}. `),d.x))))),t?el("p",{className:"lead2"},"Самая крепкая тройка: ",el("b",{},t.t.map(who).join(", ")),`, ${t.v}%.`):null]};
-  const roleTab=()=>{const G=glue(ms,fit),x=n<10&&isOpen()?missing(ms):null;return[el("div",{className:"asks"},fit.roles.map(([r,m])=>el("div",{},pic(ent(m)),el("span",{},el("b",{},`${who(m)}: ${low(r[0])}`),r[2])))),n>2?el("p",{className:"lead2"},"Всё держится на одном человеке: ",el("b",{},who(G[0].m)),". Связи отсюда самые крепкие."):null,el("p",{className:"lead2"},fit.top[1]),fit.lack!=null?el("p",{className:"lead2"},el("b",{},"Чего не хватает. "),HOLE[fit.lack]):null,
+  const roleTab=()=>{const G=glue(ms,fit),x=n<10&&isOpen()?missing(ms):null;return[el("div",{className:"asks"},fit.roles.map(([r,m])=>el("div",{},pic(ent(m)),el("span",{},el("b",{},`${who(m)}: ${low(r[0])}`),r[2])))),n>2?el("p",{className:"lead2"},"Всё держится на одном человеке: ",el("b",{},who(G[0].m)),". Связи отсюда самые крепкие."):null,el("p",{className:"lead2"},fit.top[1]),fit.lack!=null?el("p",{className:"lead2"},el("b",{},"Чего не хватает. "),vr(HOLE[fit.lack],"hole")):null,
       x&&x.v>0?el("div",{className:"need"},el("img",{src:`ents/big/${x.c.id}.webp`,alt:"",loading:"lazy"}),el("div",{},el("p",{className:"note"},"Вам бы пригодилась сущность"),el("h3",{},x.c.n),el("p",{},`«${x.up[1].S.n}» выросло бы с ${x.up[2].p} до ${x.up[1].p}%. Знаете кого-то похожего?`),call?btn("link","Позвать",call):null)):null]};
   const nums=()=>[el("div",{className:"nums"},numbers(ms).map(([v,t])=>el("div",{},el("b",{},v),el("p",{},t)))),el("p",{className:"note",style:"margin-top:14px"},"Цифры шуточные, но считаются из ваших характеров.")];
-  const T=[["Если вместе",scen],["Кто из вас",whoTab],["Места",places],["Парочки",duoTab],["Роли",roleTab],["В цифрах",nums]];
+  const T=[["Кто из вас",whoTab],["Места",places],["Парочки",duoTab],["Роли",roleTab],["В цифрах",nums]];
   const tabs=bar(T.map(t=>[t[0]]),i=>{view.tab=i;hold.replaceChildren(...T[i][1]().filter(Boolean))},Math.min(T.length-1,view.tab||0));tabs.classList.add("tabs");
-  return[el("div",{className:"sec"},el("h3",{},"Линии между вами"),kinds,map,say,list),el("div",{className:"sec"},el("h3",{},"Вы как компания"),tabs,hold)];
+  const P=fit.pairs,bad=P[P.length-1],D7=arrows(ms,fit,LINES.find(l=>l.id==="spark")).find(r=>r.p===bad),hot=(p,t,x,c)=>el("button",{type:"button",className:"hot",style:`--k:${c}`,onclick:()=>pair(p)},two(p.a,p.b),el("span",{},el("small",{},t),el("b",{},`${who(p.a)} и ${who(p.b)}`),el("em",{},x)),el("strong",{},p.total+"%"));
+  return{pair,person,best,worst,rs,
+    ties:()=>[el("div",{className:"hots"},hot(P[0],"Не разлей вода",vr(bond(P[0].total),pk(P[0]))+".","var(--acid)"),hot(bad,bad.total<40?"Кто кого бесит":"Сложнее всего",D7?D7.x:vr(DIFF[bad.diff??0],"b"),"var(--pink)")),el("div",{className:"sec"},kinds,map,say,list)],
+    scen,who:()=>[tabs,hold]};
 }
 const slowNote=(b,out)=>{out.textContent="Подключаем…";setTimeout(()=>{if(b.isConnected&&b.disabled&&out.textContent==="Подключаем…")out.textContent="Подключаем… Связь медленная, ещё несколько секунд."},4000)};
 function openGroup(id,seen){nav("?t="+id);group(id,seen)}
@@ -975,19 +1111,19 @@ let sweepT=0;
 // новые люди в своих компаниях: проверяем в фоне и не чаще раза в минуту
 async function sweep(on){
   if(Date.now()-sweepT<6e4)return;sweepT=Date.now();
-  for(const id of [...Team.list(),...Team.calls()].slice(0,8)){const n=Team.cached(id).length;if(n>=Team.size(id))continue;try{if((await Team.read(id)).length>n){paintMe();on()}}catch(e){return}}
+  for(const id of [...Team.list(),...Team.calls()].slice(0,8)){const n=Team.cached(id).length,q=()=>JSON.stringify(Play.get(id));try{let ch=n<Team.size(id)&&(await Team.read(id)).length>n;if(Team.me(id)){const s=q();await Play.load(id);ch=ch||s!==q()}if(ch){paintMe();on()}}catch(e){return}}
 }
 function companies(){
   nav("?my=1");view={my:1};root.style.setProperty("--c","#ff4c9a");
   const host=el("div",{className:"page mycos"});show("page",host);Scene.to(.72);
   const draw=()=>{
     const L=Team.list(),C=Team.calls(),my=myLast(),fresh=()=>{if(my)return form(null);callFriends()};
-    const card=id=>{const ms=Team.cached(id),me=ms.find(m=>m.uid===Team.me(id)),n=ms.length,k=Team.fresh(id);
+    const card=id=>{const ms=Team.cached(id),me=ms.find(m=>m.uid===Team.me(id)),n=ms.length,k=Team.fresh(id),wt=me?Play.waiting(Play.get(id),ms,me).length:0;
       return el("div",{className:"crew"},el("button",{type:"button",className:"go",onclick:()=>openGroup(id)},faces(ms,k),el("b",{},Team.label(id)),
-        el("small",{},n?`${n} из ${Team.size(id)}${n>1?`, связь ${groupFit(ms).total}%`:""}${me?`. Ты здесь ${ent(me).n}`:""}`:"Открыть")),btn("link","Изменить",()=>edit(id)))};
+        el("small",{},n?`${n} из ${Team.size(id)}${n>1?`, связь ${groupFit(ms).total}%`:""}${me?`. Ты здесь ${ent(me).n}`:""}`:"Открыть"),wt?el("em",{className:"waits"},`${wt} ${plural(wt,"вопрос ждёт","вопроса ждут","вопросов ждут")} тебя`):null),btn("link","Изменить",()=>edit(id)))};
     host.replaceChildren(panel(el("h1",{className:"mid ask"},"Мои компании"),
       el("p",{className:"mid"},L.length||C.length?"Можно быть сразу в нескольких. Тест проходить заново не нужно: в новую компанию входишь с готовой сущностью.":"Здесь появятся все компании, где у тебя есть место."),
-      callsBox(),L.length?el("div",{className:"sec"},C.length?el("h3",{},"Ты уже внутри"):null,el("div",{className:"crews"},L.map(card))):null,
+      callsBox(),L.length?el("div",{className:"sec"},C.length?el("h3",{},"Ты уже внутри"):null,el("div",{className:"crews"},L.map(card))):null,meEverywhere(),
       el("div",{className:"row"},btn("btn main",my?"Собрать новую компанию":"Пройти тест и собрать компанию",fresh)),
       el("div",{className:"foot",style:"margin-top:22px"},my?btn("link","Моя сущность",mineView):null,btn("link","На главную",home))));
   };
@@ -1003,7 +1139,7 @@ function group(id,seen,asNew){
   if(Team.me(id))Team.seen(id,Team.cached(id).length);
   view={group:id,tab:view.group===id?view.tab:0};root.style.setProperty("--c","#ff4c9a");
   const host=el("div",{className:"page"}),SIZE=Team.size(id);show("page",host);Scene.to(.72);
-  const alive=()=>host.isConnected&&view.group===id,put=(...k)=>{host.querySelector(".ywrap")?.end();host.replaceChildren(...[hop(id),panel(...k)].filter(Boolean))};
+  const alive=()=>host.isConnected&&view.group===id,put=(...k)=>{host.querySelector(".ywrap")?.end();host.replaceChildren(...[ROOMS[roomOf()]?null:hop(id),panel(...k)].filter(Boolean))};
   const take=()=>{session={got:[],invite:id,asNew:!!asNew};startQuiz(true)};
   const alone=t=>{session={got:[]};startQuiz()};
   const draw=(ms,fresh)=>{
@@ -1026,7 +1162,7 @@ function group(id,seen,asNew){
         el("div",{className:"row enter"},lc?nick?enter:btn("btn main","Войти с моей сущностью: "+lc.n,()=>form(id)):going?btn("btn main",`Продолжить тест с вопроса ${done(run.got)+1}`,on):btn("btn main",`Пройти тест, ${LEN} вопросов`,take),out),
         yard(ms),
         lc||going?el("div",{className:"foot",style:"margin-top:14px"},lc&&nick?btn("link","Войти под другим именем",()=>form(id)):null,btn("link",going?"Начать тест сначала":"Пройти тест заново",take)):null,
-        netMap(ms,fit,{size:SIZE,pick(){}}),
+        netMap(ms,fit,{size:SIZE,pick(){toast("Войди, и откроется разбор каждой пары.")}}),
         asNew?el("div",{className:"mid"},btn("link","Назад к компании",()=>group(id))):known(ms));
       return;
     }
@@ -1035,11 +1171,14 @@ function group(id,seen,asNew){
     const foot=el("div",{className:"foot",style:"margin-top:26px"},mine?null:btn("link","Собрать свою компанию",()=>{const l=Team.last();l?form(null):alone()}),mine?btn("link","Новая компания",()=>form(null)):null,mine?btn("link","Мои компании",companies):null,btn("link","На главную",home));
     const was=mine&&Team.last(),nc=was&&byId(was.id),upd=btn("btn",`Стать здесь: ${nc&&nc.n}`,async()=>{upd.disabled=true;try{const L=await Team.renew(id,was);if(alive())draw(L)}catch(e){upd.disabled=false;toast("Нет связи. Попробуй ещё раз.")}}),
       old=nc&&CHARS.indexOf(nc)!==mine.h?Team.own(mine)?el("div",{className:"row",style:"margin-top:18px"},el("p",{className:"note mid"},`Здесь ты ${ent(mine).n}, а последний тест показал: ${nc.n}.`),upd):el("p",{className:"note mid",style:"margin-top:18px"},`Здесь ты ${ent(mine).n}: такой была твоя сущность, когда собиралась эта компания. Новый результат, ${nc.n}, появится в компаниях, куда войдёшь теперь.`):null;
-    if(n===1)put(el("h2",{className:"mid"},Team.name(id)?`«${Team.name(id)}» открыта`:"Твоя компания открыта"),yard(ms),netMap(ms,fit,{...all,pick(){}}),invite,old,foot);
-    else put(el("p",{className:"mid note"},Team.name(id)||(mine?"Ваша компания":"Компания собрана")),el("h2",{className:"mid"},`«${fit.top[0]}»`),el("div",{className:"score",style:"margin-top:10px"},fit.total+"%"),el("p",{className:"mid"},bandT(fit.total)),
-      yard(ms),invite||el("div",{className:"row"},btn("btn main","Поделиться компанией",call),out),
-      ...inside(all),
-      mine?null:el("div",{style:"margin-top:26px"},known(ms)),old,foot);
+    if(n===1)put(el("h2",{className:"mid"},Team.name(id)?`«${Team.name(id)}» открыта`:"Твоя компания открыта"),yard(ms),netMap(ms,fit,{...all,pick(){}}),invite,el("div",{className:"doors"},levelCard(id,n,call)),old,foot);
+    else{
+      const ctx={id,ms,fit,mine,left,size:SIZE,out,call,box:inside(all),again:()=>group(id)},r=ROOMS[roomOf()];
+      if(r)put(...roomView(ctx,r));
+      else put(el("p",{className:"mid note"},Team.name(id)||(mine?"Ваша компания":"Компания собрана")),el("h2",{className:"mid"},`«${fit.top[0]}»`),
+        yard(ms),...hub(ctx),el("div",{className:"row"},btn("btn main",left?"Позвать ещё друзей":"Поделиться компанией",call),out,left?el("p",{className:"note mid"},Team.list().length>1&&n<4?"Есть и другие компании? Кинь эту ссылку всем сразу: входят в одно нажатие, без нового теста.":`Ещё ${left} ${plural(left,"место","места","мест")}. Чем больше людей, тем смешнее.`):null),
+        mine?null:el("div",{style:"margin-top:26px"},known(ms)),old,left?el("div",{className:"mid"},btn("link","У друга нет телефона? Пройти на этом",()=>group(id,0,true))):null,foot);
+    }
     if(mine)poll(ms);
   };
   const known=ms=>el("details",{},el("summary",{},"Я уже в этой компании"),el("div",{},el("p",{},"Так бывает, если открыть ссылку в другом браузере. Выбери себя, второе место не займётся."),el("div",{className:"chips"},ms.map(m=>el("button",{type:"button",className:"who",onclick:()=>{Team.setMe(id,m.uid);group(id)}},pic(ent(m)),el("span",{},who(m),el("small",{},ent(m).n)))))));
@@ -1047,11 +1186,11 @@ function group(id,seen,asNew){
     if(!alive())return;if(document.hidden||document.querySelector(".v3,.modal"))return poll(was);
     let ms=null;try{ms=await Team.read(id)}catch(e){}
     if(!alive())return;if(!ms||sig(ms)===sig(was)||document.querySelector(".v3,.modal"))return poll(was);
-    const m=ms.find(x=>!was.some(y=>y.uid===x.uid)),y=scrollY;draw(ms,m&&m.slot);scrollTo(0,y);if(m)toast(`${who(m)} теперь с вами: ${ent(m).n}.`);
+    const m=ms.find(x=>!was.some(y=>y.uid===x.uid)),y=scrollY;if(ROOMS[roomOf()]){if(m)toast(`${who(m)} теперь с вами: ${ent(m).n}.`);return poll(ms)}draw(ms,m&&m.slot);scrollTo(0,y);if(m)toast(`${who(m)} теперь с вами: ${ent(m).n}.`);
   },11e3+Math.random()*3e3)};
   const sig=L=>L.map(m=>[m.uid,m.h,m.p,m.name].join()).join("|");
   const c=Team.cached(id);if(c.length)draw(c,seen);else host.append(panel(el("p",{className:"mid"},"Ищем твоих…")));
-  Team.read(id).then(ms=>{if(alive()&&(!c.length||sig(ms)!==sig(c)))draw(ms,seen)}).catch(()=>{if(alive()&&!c.length)put(el("h2",{},"Нет связи"),el("p",{className:"big"},"Не получилось загрузить компанию. Проверь интернет и попробуй ещё раз."),el("div",{className:"row"},btn("btn main","Попробовать ещё раз",()=>group(id)),btn("btn","Пройти тест пока так",take)))});
+  Team.read(id).then(ms=>{if(alive()&&(!c.length||sig(ms)!==sig(c))&&!host.querySelector(".racing"))draw(ms,seen)}).catch(()=>{if(alive()&&!c.length)put(el("h2",{},"Нет связи"),el("p",{className:"big"},"Не получилось загрузить компанию. Проверь интернет и попробуй ещё раз."),el("div",{className:"row"},btn("btn main","Попробовать ещё раз",()=>group(id)),btn("btn","Пройти тест пока так",take)))});
 }
 // имя и кнопка: войти в компанию друга или открыть свою
 function joinBox(r,id){
@@ -1062,7 +1201,7 @@ function joinBox(r,id){
     try{
       const s=await Team.join(gid,r,inp.value,asNew);
       if(!s){out.textContent="Пока шёл тест, все места заняли. Можно открыть свою компанию.";id=null;session.invite=null;title.textContent="Собери свою компанию";go.textContent="Получить ссылку для друзей";go.disabled=false;return}
-      if(!asNew)mem.set("aew_nick",inp.value.trim());
+      if(!asNew)mem.set("aew_nick",inp.value.trim());if(!id)Cloud.add(["c/crews"]).catch(()=>{});
       Run.clear();session={got:[]};if(view===cur)openGroup(gid,s);
     }catch(e){go.disabled=false;out.textContent="Результат сохранён. "+Cloud.trouble(e)}
   });
@@ -1105,7 +1244,7 @@ const NEED={
 };
 // время, чья это черта, что будет, если такой человек есть, что будет, если такого нет, и второй участник
 const SCENES=[
- {id:"walk",n:"Гуляем весь день",w:{start:2,tempo:2,warm:2,laugh:2,space:2,light:1},k:[.585,.108],b:[
+ {id:"walk",n:"Гуляем весь день",w:{start:2,tempo:2,warm:2,laugh:2,space:2,light:1},b:[
   ["11:00","O+T+","{A} уже на месте и ждёт всех с кофе.","Договорились на одиннадцать. На месте никого."],
   ["11:40","O-T-","{A} пишет «выезжаю». На фоне шумит душ.","Все в сборе почти вовремя. Это подозрительно."],
   ["12:30","S-T+","{A} сворачивает не туда, и так находится лучшее место дня.","Полчаса решаете, куда идти. Побеждает ближайшая лавочка."],
@@ -1113,7 +1252,7 @@ const SCENES=[
   ["16:30","S+","{A} тихо устаёт от людей и идёт чуть позади. Пять минут тишины, и всё снова хорошо.","Сил столько, что прохожие уступают дорогу."],
   ["19:00","W+F+","{A} замечает, что кто-то замёрз, и отдаёт свой шарф.","Все замёрзли, но никто в этом не признаётся."]],
   e:["Прощаетесь у метро ещё час.","Хороший день. Повторите через месяц, когда снова все совпадут.","К вечеру каждый гуляет в своём темпе. Зато есть что вспомнить."]},
- {id:"trip",n:"Уезжаем на выходные",w:{plan:3,calm:2,tempo:1,order:2,laugh:1,care:1},k:[.621,.119],b:[
+ {id:"trip",n:"Уезжаем на выходные",w:{plan:3,calm:2,tempo:1,order:2,laugh:1,care:1},b:[
   ["За неделю","O+R+","{A} присылает таблицу. В ней есть вкладка «Если всё пойдёт не так».","Билеты куплены в последнюю ночь. Кажется, в тот город."],
   ["Утро","O-","{A} забывает зарядку, носки и сам список вещей.","Никто ничего не забыл. Так не бывает, но у вас бывает."],
   ["В дороге","H+S-","{A} уже знает имя попутчика, его кота и планы на пенсию.","Едете молча, в наушниках. Всем отлично."],
@@ -1121,7 +1260,7 @@ const SCENES=[
   ["Вечер","C+","Жильё не такое, как на фото. {A} пожимает плечами, и все успокаиваются.","Жильё не такое, как на фото. Обсуждаете это до полуночи."],
   ["Ночь","B+W+","{A} говорит: «Давайте так каждый год». Никто не спорит.","Засыпаете, не договорившись, во сколько подъём."]],
   e:["Обратно едете с общим чатом «Поездка 2» и уже без вопроса, поедете ли.","Вернулись целыми и с двумя историями, которые будете рассказывать годами.","Обратно едете в разных концах вагона. Через неделю уже смешно."]},
- {id:"party",n:"Вечеринка дома",w:{laugh:3,start:3,warm:1,space:2,light:2},k:[.618,.149],b:[
+ {id:"party",n:"Вечеринка дома",w:{laugh:3,start:3,warm:1,space:2,light:2},b:[
   ["18:00","O+","{A} приходит раньше всех и режет салат.","Гости приходят раньше, чем вы успели убраться."],
   ["19:30","S-","{A} знакомит тех, кто и так знаком, и всем от этого лучше.","Первый час все сидят в телефонах. Потом кто-то находит настолку."],
   ["21:00","H+T+","{A} придумывает игру, правила которой понимает только {B}.","Играете в ту же игру, что всегда. И снова спорите о правилах.","I+"],
@@ -1129,7 +1268,7 @@ const SCENES=[
   ["00:00","M-F+","{A} и {B} на балконе говорят о том, о чём днём молчат.","Соседи стучат в стену. Вы стучите в ответ, в ритм.","F+W+"],
   ["02:00","B+O+","{A} моет посуду, хотя все просили оставить.","Посуду оставляете на утро. Утро об этом ещё не знает."]],
   e:["Соседи не ругаются. Соседи пришли.","Хорошо посидели. Кто-то уснул на куртках.","В одиннадцать все вдруг вспоминают, что завтра рано вставать."]},
- {id:"flat",n:"Живём в одной квартире",w:{order:3,space:2,calm:2,warm:2,lead:1,loyal:1},k:[.507,.136],b:[
+ {id:"flat",n:"Живём в одной квартире",w:{order:3,space:2,calm:2,warm:2,lead:1,loyal:1},b:[
   ["Понедельник","O+","{A} вешает график уборки. С магнитами и цветами.","График уборки обсуждаете. Решаете обсудить позже."],
   ["Вторник","O-","{A} «замачивает» сковородку. Теперь она живёт в раковине.","Раковина пустая. Друзья вам не верят."],
   ["Среда","S+","{A} закрывает дверь и вешает табличку «меня нет». {B} стучит спросить, всё ли хорошо.","Дверей никто не закрывает. Тишины нет, зато весело.","B+W+"],
@@ -1137,7 +1276,7 @@ const SCENES=[
   ["Суббота","W-","{A} прямо говорит, кто съел чужой йогурт. {B} смотрит в окно.","Йогурт пропал. Все вежливо молчат и всё понимают.","O-H+"],
   ["Воскресенье","W+B+","{A} жарит блины на всех, и неделя прощена.","Каждый ест своё. Но за одним столом."]],
   e:["Через год продлеваете договор не читая.","Жить можно. Но у каждого должна быть своя полка в холодильнике.","Любите друг друга. Лучше через стенку, а ещё лучше через улицу."]},
- {id:"zombie",n:"Зомби-апокалипсис",w:{calm:3,plan:2,loyal:2,start:2,lead:1},k:[.624,.123],b:[
+ {id:"zombie",n:"Зомби-апокалипсис",w:{calm:3,plan:2,loyal:2,start:2,lead:1},b:[
   ["Минута 1","C-","{A} давно говорит, что так и будет. Рюкзак собран.","Новости никто не читал. Выходите за хлебом."],
   ["Минута 10","R+O+","{A} чертит план отхода на обороте чека.","План такой: бежать. Куда, решите по дороге."],
   ["Час 1","T+","{A} бежит впереди всех. Сторона правильная, но это везение.","Идёте так медленно, что зомби принимают вас за своих."],
@@ -1145,7 +1284,7 @@ const SCENES=[
   ["День 2","W+F+","{A} хочет оставить одного зомби: «Он же просто грустный».","Жалости нет ни у кого. Зомби это чувствуют."],
   ["День 30","H+","{A} шутит про мозги. Снова. На этом все и держатся.","Говорите мало. Зато живы."]],
   e:["Через год у вас своё поселение, огород и турнир по настолкам.","Выжили. Не все кастрюли, но все люди.","Зомби победили. Но сначала вы успели поспорить, кто виноват."]},
- {id:"biz",n:"Открываем своё дело",w:{plan:3,ideas:2,want:3,lead:2,calm:1,loyal:1},k:[.641,.129],b:[
+ {id:"biz",n:"Открываем своё дело",w:{plan:3,ideas:2,want:3,lead:2,calm:1,loyal:1},b:[
   ["День 1","I+","{A} приносит идею, из-за которой никто не спит.","Идея простая. Зато понятная."],
   ["Неделя 1","R+","{A} считает деньги и портит всем настроение. Очень вовремя.","Деньги никто не посчитал. «Там вроде нормально»."],
   ["Месяц 1","O-T+","{A} начинает пять задач и бросает каждую на самом интересном месте.","Задачи закрываются по списку. Скучно и прекрасно."],
@@ -1153,7 +1292,7 @@ const SCENES=[
   ["Месяц 6","W-","{A} говорит, что половину надо переделать. {B} обижается, а через день соглашается.","Все видят, что что-то не так, и ждут, кто скажет.","F+"],
   ["Год","A+B+","{A} не даёт всё бросить. И не зря.","Решаете, что это было хобби. Хорошее хобби."]],
   e:["Про вас пишут статью. Фото неудачное, но вы его повесите в рамку.","Дело живёт. Денег пока на пиццу, зато на всех.","Закрылись через полгода. Логотип был отличный."]},
- {id:"lift",n:"Застряли в лифте",w:{calm:3,laugh:3,warm:2,space:1},k:[.57,.16],b:[
+ {id:"lift",n:"Застряли в лифте",w:{calm:3,laugh:3,warm:2,space:1},b:[
   ["Минута 1","T+","{A} нажимает все кнопки сразу.","Минуту все ждут, что лифт поедет сам."],
   ["Минута 5","C-","{A} уже прикидывает, на сколько хватит воздуха.","Паники нет. Есть лёгкое любопытство."],
   ["Минута 15","R+C+","{A} спокойно говорит с диспетчером и узнаёт, когда приедут.","Диспетчер говорит «ждите». Ждёте."],
@@ -1161,7 +1300,7 @@ const SCENES=[
   ["Час 1","F+","{A} говорит вслух то, что давно держит в себе. Лифт слушает.","О чувствах никто не говорит. Зато о еде говорят все."],
   ["Час 2","B+","Двери открываются. {A} предлагает не выходить ещё минуту.","Двери открываются. Выходите быстрее, чем заходили."]],
   e:["Лучший вечер месяца прошёл между четвёртым и пятым этажом.","Нормально посидели. Домой пойдёте пешком.","Теперь у вас есть общая тайна и нелюбовь к лифтам."]},
- {id:"camp",n:"Поход с палатками",w:{plan:2,calm:2,loyal:2,care:1,start:1,tempo:2},k:[.614,.112],b:[
+ {id:"camp",n:"Поход с палатками",w:{plan:2,calm:2,loyal:2,care:1,start:1,tempo:2},b:[
   ["Сборы","R+O+","{A} берёт аптечку, верёвку и лишний фонарик для тех, кто не взял.","Спичек нет ни у кого. Это выяснится вечером."],
   ["Тропа","T+","{A} уходит вперёд. {B} фотографирует каждый гриб.","Идёте так неспешно, что вас обгоняет ёж.","T-I+"],
   ["Развилка","R-T+","{A} чувствует, что налево. Налево болото. Красивое.","На развилке достаёте карту и идёте правильно."],
@@ -1169,7 +1308,7 @@ const SCENES=[
   ["Костёр","I+H+","{A} рассказывает страшную историю, и {B} теперь не пойдёт за дровами.","Молча смотрите на огонь. Лучший разговор за год.","C-"],
   ["Ночь","C+B+","Снаружи кто-то шуршит. {A} идёт проверить. Это снова ёж.","Снаружи кто-то шуршит. До утра не спит никто."]],
   e:["Возвращаетесь грязные, счастливые и с датой следующего похода.","Вернулись. Комаров накормили, себя почти тоже.","В следующий раз поход будет до ближайшего кафе."]},
- {id:"quest",n:"Квест-комната",w:{ideas:2,plan:3,tempo:1,lead:2,calm:2,start:1},k:[.667,.12],b:[
+ {id:"quest",n:"Квест-комната",w:{ideas:2,plan:3,tempo:1,lead:2,calm:2,start:1},b:[
   ["60 минут","T+","{A} дёргает всё, что не прибито. Один ящик открывается.","Сначала читаете правила. Все. До конца."],
   ["50 минут","R+","{A} складывает три подсказки и молча набирает код. Подходит.","Код подбираете с 0001."],
   ["35 минут","I+","{A} видит шифр в узоре ковра. Это просто ковёр.","Странных версий ни у кого нет. Жаль, одна бы пригодилась."],
@@ -1177,7 +1316,7 @@ const SCENES=[
   ["10 минут","C-","{A} смотрит на таймер каждые семь секунд.","На таймер никто не смотрит. А зря."],
   ["1 минута","F+","{A} замечает то, мимо чего все прошли пять раз.","Последний замок открывается от отчаяния."]],
   e:["Вышли раньше времени и нашли ошибку в сценарии.","Вышли на последней минуте. Так даже интереснее.","Вас выпустил администратор. Очень вежливо."]},
- {id:"cook",n:"Готовим ужин",w:{order:2,laugh:1,warm:2,lead:2,ideas:1,plan:1,care:1},k:[.638,.12],b:[
+ {id:"cook",n:"Готовим ужин",w:{order:2,laugh:1,warm:2,lead:2,ideas:1,plan:1,care:1},b:[
   ["17:00","O+R+","{A} читает рецепт целиком, прежде чем начать.","Рецепт открываете, когда лук уже горит."],
   ["17:30","I+O-","{A} заменяет половину продуктов на «похожие».","Всё строго по рецепту. До грамма."],
   ["18:00","A+W-","{A} объясняет, как правильно резать. {B} режет как раньше.","Советов никто не даёт. Кухня не верит своему счастью.","O-W-"],
@@ -1186,11 +1325,11 @@ const SCENES=[
   ["20:30","H+","{A} придумывает блюду название. Оно переживёт рецепт.","Едите молча. Значит, вкусно."]],
   e:["Рецепт просят все. Повторить его невозможно.","Съедобно, местами вкусно. Посуду мыть не вам. Или вам.","Пицца приехала через сорок минут. Тоже ужин."]}
 ];
-const NICE=[[85,"Супер круто"],[70,"Круто"],[55,"Нормально, местами смешно"],[40,"На характере"],[0,"Лучше не надо. Но хочется"]],nice=v=>NICE.find(x=>v>=x[0])[1];
+const NICE=[[78,"Супер круто"],[60,"Круто"],[43,"Нормально, местами смешно"],[25,"Тяжело, но выживете"],[0,"Катастрофа. Зато смешная"]],nice=v=>NICE.find(x=>v>=x[0])[1];
 function scene(ms,S){
   const parts=Object.entries(S.w).map(([k,w])=>({k,w,v:NEED[k][0](ms)})),raw=parts.reduce((s,p)=>s+p.v*p.w,0)/parts.reduce((s,p)=>s+p.w,0);
-  const good=[...parts].sort((a,b)=>b.v*b.w-a.v*a.w).filter(p=>p.v>.55).slice(0,3),bad=[...parts].sort((a,b)=>(1-b.v)*b.w-(1-a.v)*a.w).filter(p=>p.v<.5).slice(0,3);
-  return{S,p:Math.round(lim(63+(raw-S.k[0])/S.k[1]*13,9,98)),raw,good,bad};
+  const K=SCENEK[S.id][lim(ms.length,2,10)-2],good=[...parts].sort((a,b)=>b.v*b.w-a.v*a.w).filter(p=>p.v>.55).slice(0,3),bad=[...parts].sort((a,b)=>(1-b.v)*b.w-(1-a.v)*a.w).filter(p=>p.v<.5).slice(0,3);
+  return{S,p:Math.round(lim(52+(raw-K[0])/K[1]*21,3,98)),raw,good,bad};
 }
 function story(ms,r){
   const used=new Map(),pick=(k,not)=>{const s=ms.filter(m=>m!==not).map(m=>[sc(m,k)-(used.get(m)||0)*.35,m,sc(m,k)]).sort((a,b)=>b[0]-a[0])[0];return s};
@@ -1235,7 +1374,7 @@ I+M-|Кто напишет об этом песню|H+M+|Кто сделает �
 const ladder=(ms,k)=>[...ms].map(m=>({m,v:sc(m,k)})).sort((a,b)=>b.v-a.v);
 // сначала карточки, где ответ очевиден, и так, чтобы каждому досталось поровну
 function whoCards(ms){
-  const all=WHO.map(p=>p.map(([k,q])=>{const L=ladder(ms,k);return{k,q,L,m:L[0].m,gap:L[0].v-L[1].v}})),n=new Map(ms.map(m=>[m,0])),out=[];
+  const all=some(WHO,14,"who"+weekNo(),x=>x[0][1]).map(p=>p.map(([k,q])=>{const L=ladder(ms,k);return{k,q,L,m:L[0].m,gap:L[0].v-L[1].v}})),n=new Map(ms.map(m=>[m,0])),out=[];
   // второй ответ не должен повторять первый
   all.forEach(c=>{if(c[1].m===c[0].m){c[1].m=c[1].L[1].m;c[1].gap=.05}});
   while(all.length){all.sort((x,y)=>s(y)-s(x));const c=all.shift();c.forEach(q=>n.set(q.m,n.get(q.m)+1));out.push(c)}
@@ -1257,12 +1396,12 @@ const LINES=[
 ];
 function arrows(ms,fit,L){
   const P=(a,b)=>fit.pairs.find(p=>p.a===a&&p.b===b||p.a===b&&p.b===a);
-  if(L.id==="spark")return[...fit.pairs].map(p=>{const d=[0,1,4,5,6,7,9].map(i=>[Math.abs(p.a.z[i]-p.b.z[i])*(i===1||i===6?1.15:1),i]).sort((x,y)=>y[0]-x[0])[0];return{a:p.a,b:p.b,p,v:d[0]+(100-p.friend)/60,x:DIFF[d[1]]}}).sort((x,y)=>y.v-x.v).slice(0,Math.max(1,Math.min(ms.length,Math.ceil(fit.pairs.length*.6))));
+  if(L.id==="spark")return[...fit.pairs].map(p=>{const d=[0,1,4,5,6,7,9].map(i=>[Math.abs(p.a.z[i]-p.b.z[i])*(i===1||i===6?1.15:1),i]).sort((x,y)=>y[0]-x[0])[0];return{a:p.a,b:p.b,p,v:d[0]+(100-p.friend)/60,x:vr(DIFF[d[1]],pk(p)+"d")}}).sort((x,y)=>y.v-x.v).slice(0,Math.max(1,Math.min(ms.length,Math.ceil(fit.pairs.length*.6))));
   const said=new Map();
   return ms.map(me=>{
     const other=ms.filter(m=>m!==me).map(m=>[L.from?L.v(m,me,P(m,me)):L.v(me,m,P(me,m)),m]).sort((x,y)=>y[0]-x[0])[0][1],a=L.from?other:me,b=L.from?me:other;let x;
-    if(L.id==="teach"){const i=[...Array(N).keys()].map(i=>[Math.abs(a.z[i]-b.z[i])*(Math.abs(a.z[i])>Math.abs(b.z[i])?1:.6)-(said.get(i)||0),i]).sort((p,q)=>q[0]-p[0])[0][1];said.set(i,(said.get(i)||0)+1.5);x=TEACH[i][a.z[i]>b.z[i]?1:0]}
-    else{const t=by(L.to?b:a,L.x(a,b)).map(([v,t])=>[v-(said.get(t)||0),t]).sort((p,q)=>q[0]-p[0])[0][1];said.set(t,(said.get(t)||0)+1.4);x=t}
+    if(L.id==="teach"){const i=[...Array(N).keys()].map(i=>[Math.abs(a.z[i]-b.z[i])*(Math.abs(a.z[i])>Math.abs(b.z[i])?1:.6)-(said.get(i)||0),i]).sort((p,q)=>q[0]-p[0])[0][1];said.set(i,(said.get(i)||0)+1.5);x=vr(TEACH[i][a.z[i]>b.z[i]?1:0],L.id+b.uid)}
+    else{const t=by(L.to?b:a,L.x(a,b)).map(([v,t])=>[v-(said.get(t[0])||0)*.7,t]).sort((p,q)=>q[0]-p[0])[0][1],c=said.get(t[0])||0;said.set(t[0],c+1);x=t[(mixOf(view.group+L.id+t[0])+c)%t.length]}
     return{a,b,p:P(a,b),x};
   });
 }
@@ -1285,7 +1424,7 @@ const DUO=[
  ["Солнце и плащ от дождя","Один видит радугу, другой заранее взял зонт.",(a,b)=>Math.abs(a.z[8]-b.z[8])*.5]
 ];
 function duos(fit){
-  const use=new Map(),out=[],all=DUO.map(d=>({d,L:fit.pairs.map(p=>[d[2](p.a,p.b),p]).sort((x,y)=>y[0]-x[0])})).sort((x,y)=>y.L[0][0]-x.L[0][0]);
+  const use=new Map(),out=[],all=some(DUO,20,"duo",x=>x[0]).map(d=>({d,L:fit.pairs.map(p=>[d[2](p.a,p.b),p]).sort((x,y)=>y[0]-x[0])})).sort((x,y)=>y.L[0][0]-x.L[0][0]);
   for(const x of all){const s=x.L.map(([v,p])=>[v-(use.get(p)||0)*.6,p,v]).sort((a,b)=>b[0]-a[0])[0];if(s[2]<.7)continue;use.set(s[1],(use.get(s[1])||0)+1);out.push({t:x.d[0],x:x.d[1],p:s[1]});if(out.length===8)break}
   return out;
 }
@@ -1293,7 +1432,7 @@ function duos(fit){
 function numbers(ms){
   const n=ms.length,A=k=>mean(ms.map(m=>sc(m,k))),T=k=>Math.max(...ms.map(m=>sc(m,k))),pl=(v,a,b,c)=>[v.toLocaleString("ru-RU"),plural(v,a,b,c)],late=Math.round(ms.reduce((s,m)=>s+lim(9-sc(m,"O+")*8-sc(m,"T+")*2,0,40),0)),end=lim(22.5+A("S-")*1.3+A("T+")*.5+A("B+")*.5+n*.2,20.5,29),hh=Math.floor(end)%24,mm=Math.floor(end*2)%2?30:0;
   const q=(v,t)=>[v[0],v[1]+" "+t];
-  return[
+  return some([...NUMS(ms),
    q(pl(late,"минута","минуты","минут"),"вы опоздаете на встречу, если сложить всех"),
    q(pl(Math.round(lim(Math.exp(3.4+A("S-")*.45+A("H+")*.3)*n*.8,4,990)),"сообщение","сообщения","сообщений"),"в день будет в общем чате"),
    [Math.round(lim(46+A("O+")*15+T("O+R+")*7-(n-2)*5+A("B+")*6,4,97))+"%","шанс, что «надо бы встретиться» закончится встречей"],
@@ -1303,14 +1442,14 @@ function numbers(ms){
    q(pl(Math.round(lim(5+A("H+")*5+A("I+")*3+A("B+")*2+n,1,40)),"шутка","шутки","шуток"),"поймёте только вы"),
    q(pl(Math.round(lim(3+A("C-")*3+A("F+")*2,0,14)*n/2),"раз","раза","раз"),"за вечер кто-то спросит «точно всё нормально?»"),
    q(pl(Math.round(lim(2.4+A("T-")*1.3+A("B+")+n*.4,1,11)),"раз","раза","раз"),"скажете «ну всё, идём», прежде чем выйти"),
-   q(pl(Math.round(lim(2+T("S-F+")*3+A("B+")*2,0,20)),"голосовое","голосовых","голосовых"),"длиннее трёх минут придёт за неделю")];
+   q(pl(Math.round(lim(2+T("S-F+")*3+A("B+")*2,0,20)),"голосовое","голосовых","голосовых"),"длиннее трёх минут придёт за неделю")],8,"num");
 }
 // на ком всё держится: насколько слабее связи без каждого
 const glue=(ms,fit)=>ms.map(m=>({m,d:fit.pairs.filter(p=>p.a===m||p.b===m).reduce((s,p)=>s+p.total,0)/(ms.length-1)})).sort((a,b)=>b.d-a.d);
 function bestTrio(ms,fit){let b=null;for(let i=0;i<ms.length;i++)for(let j=i+1;j<ms.length;j++)for(let k=j+1;k<ms.length;k++){const t=[ms[i],ms[j],ms[k]],v=Math.round(mean(fit.pairs.filter(p=>t.includes(p.a)&&t.includes(p.b)).map(p=>p.total)));if(!b||v>b.v)b={t,v}}return b}
 function missing(ms){
-  const now=SCENES.map(S=>scene(ms,S)),have=new Set(ms.map(m=>m.h));let b=null;
-  CHARS.forEach((c,h)=>{if(have.has(h))return;const x=[...ms,{h,z:c.s,name:c.n}],d=SCENES.map((S,i)=>{const r=scene(x,S);return[r.p-now[i].p,r,now[i]]}),v=mean(d.map(q=>q[0]));if(!b||v>b.v)b={c,v,up:d.sort((p,q)=>q[0]-p[0])[0]}});
+  const SC=scenesOf(),now=SC.map(S=>scene(ms,S)),have=new Set(ms.map(m=>m.h));let b=null;
+  CHARS.forEach((c,h)=>{if(have.has(h))return;const x=[...ms,{h,z:c.s,name:c.n}],d=SC.map((S,i)=>{const r=scene(x,S);return[r.p-now[i].p,r,now[i]]}),v=mean(d.map(q=>q[0]));if(!b||v>b.v)b={c,v,up:d.sort((p,q)=>q[0]-p[0])[0]}});
   return b;
 }
 
@@ -1344,13 +1483,153 @@ const ABOUT=[
 ["Замечает проблему раньше, чем она случилась.","Когда всё горит, спрашивает, где вода.","Проверяет утюг из другого города.","Может спокойно проспать настоящую беду."],
 ["Стоит на земле. На такую опору можно поставить дом.","Видит то, чего ещё нет.","Странные идеи отменяет, не дослушав.","Может уйти в мысли и пропустить свою остановку."],
 ["Чужие слова отскакивают, и это бережёт нервы всем.","Слышит то, что вы не сказали.","Намёк поймёт, если его объяснить.","Одно слово может звенеть в голове неделю."]];
+// ——— прогноз на день и колода вопросов ———
+// День общий для всех и меняется в полночь по Москве. Случайность одна на компанию: у всех на экране одно и то же.
+const today=()=>Math.floor((Date.now()+108e5)/864e5),dayKey=d=>"d"+d;
+// колода: у каждой компании свой порядок, повторов нет, пока не кончится вся
+const deck=(id,L,d,k)=>L.map((x,i)=>[mixOf(id+k+i),x]).sort((a,b)=>a[0]-b[0])[d%L.length][1];
+// вопросы: [у кого это в характере, вопрос]
+const DAILY=`R-T+|Кто первым попадёт в тюрьму? За глупость
+T+I+|Кто сбежит из дома, чтобы стать цирковым артистом
+C-|Кто не переживёт фильм ужасов до конца
+A+W-|Кто захватит мир, если дать неделю
+O-|У кого в телефоне сейчас 3% заряда
+S-H+|Кто через час станет лучшим другом таксиста
+B+F+|Кто будет плакать на чужой свадьбе
+W-|Кому нельзя показывать новую стрижку
+R-|Кто купит то, что не нужно, потому что была скидка
+O-T-|Кто опоздает на собственный день рождения
+F+C-|Кто перечитает переписку и найдёт, на что обидеться
+I+R-|Кто поверит в самую безумную теорию
+H+|Кто засмеётся там, где смеяться нельзя
+S+|Кто сделает вид, что телефон разрядился
+A+|Кто даст интервью, хотя никто не просил
+O+R+|Кто выживет на необитаемом острове
+W+R-|Кого проще всего уговорить на что угодно
+B-|Кто может переехать в другую страну и сказать об этом потом
+T+|Кто нажмёт красную кнопку, если на ней написано «не нажимать»
+M-|Кто делает селфи с лицом «жизнь тлен»
+H+O-|Кто придёт на экзамен без ручки, но с шуткой
+F+W+|Кому рассказывают секреты даже незнакомцы
+W-A+|С кем лучше не играть в «Монополию»
+S-|Кто ответит на кружочек кружочком на пять минут
+C+|Кто уснёт во время землетрясения
+O+|У кого дома есть специальный пакет для пакетов
+I+M-|Кто пишет стихи и никому не показывает
+T-|Кто будет выбирать кино дольше, чем идёт кино
+B+|Кто до сих пор помнит, кто кому сколько должен с седьмого класса
+R+|Кто читает отзывы на зубную щётку
+M+|Кто скажет «зато погода хорошая», когда всё горит
+A-|Кто мечтает стать котом
+S-T+|Кто потеряется в чужом городе и вернётся с новыми друзьями
+C-O+|Кто приедет в аэропорт за пять часов
+H+I+|Чья жизнь больше всего похожа на сериал
+W+|Кто приведёт домой бездомного щенка. Третьего
+W-H+|Кто даст тебе прозвище на всю жизнь
+O-R-|Кто оставит паспорт в холодильнике
+F-|Кто не поймёт, что с ним флиртуют
+F+|Кто поймёт всё по одной точке в конце сообщения
+A+O+|Кто станет начальником остальных
+T+C+|Кто первым прыгнет с парашютом
+C-T-|Кто первым откажется прыгать с парашютом
+B+W+|Кому можно позвонить из полиции
+S+M-|Кто исчезнет с вечеринки, и никто не заметит когда
+S-A+|Кто попадёт в телевизор
+R+W-|Кто выиграет спор, даже если ошибается
+I+|Кто назовёт ребёнка так, что в загсе переспросят
+H-|Кому лучше не рассказывать анекдоты
+O-I+|Кто начнёт ремонт и бросит на второй стене
+M+T+|Кто бодрый в семь утра и бесит этим всех
+M-R+|Кто первым скажет «я так и знал»
+W+O+|Кто даст тебе с собой контейнер с едой
+B-S+|Кто не ответит неделю, а потом напишет «привет, как ты»
+A+T+|Кто заболеет и всё равно придёт
+R-B+|Кто напишет бывшим в два часа ночи
+O+W-|Кто сделает замечание чужим детям
+I+S+|Кто разговаривает сам с собой. И интересно
+C-F+|Кто загуглит симптом и попрощается с близкими
+C+H+|Кто пошутит в кабинете стоматолога
+T+O-|Кто выйдет из дома в разных носках
+R+C+|Кому доверить пароль от всего
+S-W+|Кто знает, как дела у продавщицы из соседнего магазина
+W-C+|Кто скажет официанту, что суп холодный
+W+C-|Кто съест холодный суп и скажет спасибо
+A+R-|Кто поставит всё на красное
+M+H+|Кто поёт в машине громче радио
+F+I+|Кому снятся сны на четыре серии
+T-H+|Кто скажет «сейчас» и придёт через сорок минут
+O+B+|Кто хранит все чеки и все открытки
+B-T+|Кто удалит чат и пожалеет через минуту
+I-R+|Кто испортит фокус, объяснив его
+F-W-|Кто скажет правду, о которой не спрашивали
+S+R+|Кто знает про всех всё, но молчит
+H+W+|С кем не страшно застрять в очереди на три часа
+C-B+|Кто напишет «ты доехал?», когда ты ещё в пути
+A-M+|Кто счастлив с пачкой чипсов и сериалом
+A+M-|Кто получил пятёрку и расстроился
+T+W+|Кто сорвётся помогать, не спросив, что случилось
+O-B-|Кто забудет, что вы сегодня встречаетесь
+R-H+|Кто сделает татуировку с ошибкой и полюбит её
+O+M-|Кто проверит, выключен ли утюг, хотя утюга нет
+I+B-|Кто будет жить в фургоне и вести блог
+S-C-|Кто боится оставаться дома в одиночестве
+A+S+|Кто добьётся всего молча, а вы узнаете из новостей
+W-T+|Кто поругается в комментариях с незнакомцем
+F+H+|Кто умеет изобразить каждого из вас
+C+T-|Кто спокойно доест, пока все бегут
+M-F+|Кто слушает грустную музыку, чтобы стало ещё грустнее
+R+I+|Кто провернёт идеальное ограбление
+W+F-|Кто обнимет так, что хрустнет`.split("\n").map(l=>l.split("|"));
+// у каждой компании свой порядок, повторов нет, пока не кончатся все
+const orderQ=(()=>{const m={};return t=>m[t]||(m[t]=DAILY.map((q,i)=>[mixOf(t+"~q~"+q[1]),q]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]))})();
+
+const SKY=[["Ясно, местами смешно","Сегодня легко договориться о встрече. Пользуйтесь, такое не каждый день."],["Штормовое предупреждение","Слова сегодня острее обычного. Перед отправкой перечитайте дважды."],["Магнитная буря","Всё идёт не по плану, и это лучшее, что могло случиться."],["Густой туман","Никто никого не понимает. Пишите коротко и по делу."],["Тепло и без ветра","Хороший день, чтобы сказать спасибо. Без повода."],["Переменная драматичность","С утра смешно, к вечеру серьёзно. Потом опять смешно."],["Звездопад идей","Половина сегодняшних идей гениальна. Угадать бы, какая."],["Сонный антициклон","Сил нет ни у кого. Отложите всё, что можно отложить."],["Град из сообщений","В чате сегодня будет жарко. Кто-то выключит звук."],["Полнолуние","Тянет на откровенность. Осторожнее с голосовыми после полуночи."],["Северное сияние","Редкий день: можно попросить о том, о чём давно стесняешься."],["Лёгкий хаос","Кто-то всё перепутает. Но выйдет интереснее."],["Затишье","Подозрительно спокойно. Наслаждайтесь, завтра наверстаете."],["Порывистый ветер","Планы сдует. Держите под рукой запасной."]];
+// из-за чего поссорятся: {A} с высокой чертой, {B} с низкой
+const RIFT={
+ 0:["{A} уже решает, а {B} ещё думает. Заискрит на слове «ну?».","{A} пишет «выходи», {B} отвечает «сейчас». Это «сейчас» и станет проблемой.","{A} торопит, {B} из принципа идёт медленнее."],
+ 1:["{B} скажет правду, а {A} услышит в ней обиду.","{A} хочет помочь, {B} об этом не просит.","{B} ответит одним словом. {A} будет думать над ним весь день."],
+ 2:["{A} напишет и будет ждать. {B} увидит и забудет ответить.","{A} хочет увидеться, {B} хочет, чтобы никто ничего не хотел.","{B} не расскажет новость, а {A} узнает её от других."],
+ 4:["{A} спросит «а ты посчитал?», и у {B} испортится настроение.","{B} уже всё решает сердцем. {A} приходит с таблицей.","{A} найдёт дыру в плане. {B} впервые узнает, что был план."],
+ 5:["{B} позовёт гостей. {A} узнает об этом от гостей.","{B} хочет поговорить, {A} хочет, чтобы все замолчали.","{A} тихо уйдёт. {B} громко спросит куда."],
+ 6:["{B} что-то потеряет, а {A} знает, где это лежало бы, если бы лежало на месте.","{A} ждёт к семи. {B} выходит в семь.","{A} сделает всё за {B} и напомнит об этом трижды."],
+ 7:["{A} пошутит. {B} в этот момент серьёзно.","{B} начнёт важный разговор, {A} ответит мемом.","{A} смеётся, {B} спрашивает «что смешного?»."],
+ 9:["{B} волнуется, а {A} отвечает «да забей». Так делать не надо.","{B} в пятый раз спросит «точно?». {A} в пятый раз вздохнёт.","{A} сохраняет каменное лицо, и {B} это бесит."]};
+const CALM=["Поможет еда. Любая.","Лечится одним звонком вместо двадцати сообщений.","Кто первым пошлёт смешную картинку, тот и победил.","Разойдитесь на час. Потом даже не вспомните, о чём спорили.","Просто скажите «ладно, твоя правда». Один раз не считается.","Пусть спор рассудит кто-то третий. Или жребий.","Начните фразу со слова «слушай», а не со слова «ты».","Сначала чай, потом выяснение."];
+const HERO=[["W+B+","{A} сегодня спасёт чьё-то настроение."],["C+","{A} сегодня за взрослого."],["T+","{A} сегодня скажет «поехали», и лучше поехать."],["I+","{A} сегодня придумает что-то странное. Соглашайтесь."],["O+","{A} сегодня помнит всё, что забыли остальные."],["H+","{A} сегодня в ударе. Сидите рядом."],["F+","{A} сегодня видит вас насквозь. Не врите."],["R+","{A} сегодня даст совет. Он окажется верным."],["A+","{A} сегодня может всё. Просите о помощи сейчас."],["M+","{A} сегодня заряжает людей, как розетка."],["W-","{A} сегодня скажет то, что все боялись сказать."],["S+","{A} сегодня молчит. Значит, что-то знает."]];
+const DARE=["{A} и {B} до вечера общаются только вопросами.","{A} присылает {B} самое старое общее фото.","{A} угадывает, что {B} ест прямо сейчас. Проверяйте фотографией.","{A} и {B} меняются заставками на телефоне. На сутки.","{A} говорит {B} три хорошие вещи. Без шуток. Ну ладно, с одной.","{A} выбирает {B} песню на день. Слушать до конца.","{B} описывает тремя словами, какой человек {A}. Остальные голосуют, правда ли.","{A} и {B} молчат в чате два часа. Кто сорвётся, угощает.","{A} рассказывает, с чего началась дружба. {B} поправляет неточности.","{B} весь день зовёт {A} «шеф».","{A} и {B} планируют встречу за пять минут. Время пошло.","{A} рисует {B} за тридцать секунд. Рисунок в общий чат.","{B} придумывает {A} новое прозвище. Живёт до полуночи.","{A} присылает {B} голосовое голосом сказочника.","{A} и {B} находят, в чём они одинаковые. Что-то странное.","{B} задаёт {A} один честный вопрос. Отвечать обязательно."];
+function forecast(id,ms,fit,d=today()){
+  const s=id+"."+d,R=k=>mixOf(s+k)/4294967296,P=[...fit.pairs].sort((a,b)=>a.total-b.total),p=P[Math.floor(R("r")**1.8*P.length)];
+  // черта, по которой эти двое дальше всего; через день берём вторую
+  const ax=Object.keys(RIFT).map(i=>[Math.abs(p.a.z[i]-p.b.z[i]),+i]).sort((x,y)=>y[0]-x[0])[R("x")<.6?0:1][1],hi=p.a.z[ax]>=p.b.z[ax]?p.a:p.b,lo=hi===p.a?p.b:p.a;
+  const hero=deck(id,HERO,d,"h"),H=ladder(ms,hero[0])[0].m;
+  const q=fit.pairs[mixOf(s+"d")%fit.pairs.length],sw=R("w")<.5;
+  return{sky:deck(id,SKY,d,"s"),rift:{p,t:deck(id,RIFT[ax],d,"t"+ax),A:hi,B:lo,calm:deck(id,CALM,d,"c")},hero:{t:hero[1],A:H},dare:{t:deck(id,DARE,d,"d"),A:sw?q.a:q.b,B:sw?q.b:q.a}};
+}
+
+// ——— «Кто сегодня?»: что решаем ———
+// [номер, название, кто выигрывает забег (1) или проигрывает (0), у кого шансов больше, итог, почему если это в характере, почему если нет]
+const TOPICS=[
+ ["dish","Кто моет посуду",0,"O-","{A} моет посуду",["Половина этих кружек как раз отсюда.","Сковородка «отмокает» с прошлой недели. Время пришло."],["Кружек за собой не оставляет, но жребий бессердечен.","Несправедливо. Зато чисто будет."]],
+ ["pay","Кто платит",0,"R-","{A} платит",["Скидки, доставки, «один раз живём». Ещё раз не повредит.","Деньги всё равно долго не задержались бы."],["Кошелёк открывается со скрипом. Дайте минуту.","Чек будет изучен до последней строчки."]],
+ ["film","Кто выбирает фильм",1,"I+","{A} выбирает фильм",["Готовьтесь к чему-то странному и с субтитрами.","Вы такого ещё не видели. Возможно, не зря."],["Будет то, что все уже видели. Зато без риска.","Комедия. Можно выдыхать."]],
+ ["food","Кто решает, где едим",1,"A+","{A} решает, где едим",["Решение принято, обсуждению не подлежит.","Спорить можно, но столик уже заказан."],["«Мне всё равно» сегодня не ответ.","Дайте три варианта, иначе умрёте с голоду."]],
+ ["shop","Кто идёт в магазин",0,"T+","{A} идёт в магазин",["Уже в куртке. Забудет половину списка.","Пять минут туда, пять обратно. Хлеба не будет."],["Соберётся к закрытию. Но соберётся.","Напишите список. И ещё раз напишите."]],
+ ["trash","Кто выносит мусор",0,"O-","{A} выносит мусор",["Мимо пакета сегодня уже кто-то проходил. Дважды.","Пакет стоит у двери и ждёт именно тебя."],["Вынесет всё равно, даже без жребия.","Справедливости нет, есть пакет."]],
+ ["call","Кто звонит и заказывает",0,"S-","{A} звонит",["Заодно узнает, как дела у оператора.","Разговоры с незнакомцами тут в радость."],["Сначала отрепетирует разговор. Это нормально.","Будет надеяться, что есть заказ через сайт."]],
+ ["drive","Кто за рулём",0,"C+","{A} за рулём",["Доедете спокойно и под нормальную музыку.","Нервы крепкие, бак полный."],["Пристегнитесь и не комментируйте.","Навигатор уже волнуется."]],
+ ["sorry","Кто извиняется первым",0,"W+","{A} извиняется первым",["Сделает это красиво, и всем станет стыдно.","Слово «прости» здесь уже наготове."],["Это будет «ну извини». Принимайте, это максимум.","Сквозь зубы, но считается."]],
+ ["wake","Кто всех будит",0,"O+T+","{A} всех будит",["Без будильника и без жалости.","В семь утра. С песней."],["Поставьте ещё один будильник. На всякий случай.","Разбудит. К обеду."]],
+ ["first","Кто начинает",1,"T+","{A} начинает",["Даже жребий не успел закончиться.","Остальным приготовиться."],["Сейчас. Почти. Ещё секунду.","Подумает и пойдёт. Не торопите."]],
+ ["wish","Кто загадывает желание",1,"M+","{A} загадывает желание",["Будет что-то весёлое. Наверное.","Остальные исполняют. Таковы правила."],["Попросит, чтобы все помолчали.","Скромное, но с подвохом."]]
+];
 
 // ——— двор: сущности компании живут рядом и дурачатся ———
 // Двигаются только transform и opacity. Когда двора не видно, всё стоит.
 const FX={heart:'<path d="M12 21C5 15 2 12 2 8a5 5 0 0 1 10-2 5 5 0 0 1 10 2c0 4-3 7-10 13z" fill="#ff4c9a"/>',note:'<path d="M9 18V4l11-2v13" fill="none" stroke="#56e4ff" stroke-width="2.6"/><circle cx="6" cy="18" r="3.4" fill="#56e4ff"/><circle cx="17" cy="16" r="3.4" fill="#56e4ff"/>',bang:'<path d="M10 2h5l-1 13h-3zM10.5 18h4v4h-4z" fill="#ffd23e"/>',zzz:'<path d="M4 6h10L4 18h10M16 3h5l-5 6h5" fill="none" stroke="#c9c0f5" stroke-width="2.4"/>',star:'<path d="M12 1l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="#d7ff3e"/>',drop:'<path d="M12 2c5 7 7 10 7 13a7 7 0 0 1-14 0c0-3 2-6 7-13z" fill="#6fb6ff"/>',crumb:'<circle cx="12" cy="12" r="5" fill="#ffe2b8"/>',puff:'<circle cx="12" cy="12" r="8" fill="#8f80cf" opacity=".6"/>'};
 // значок каждой стихии: им сущности обмениваются, когда встречаются
 const EFX={fire:'<path d="M12 2c1 5 6 7 6 13a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 2 3 4 1-3 1-6 1-10z" fill="#ff7a2f"/>',storm:'<path d="M13 1L4 14h6l-1 9 10-14h-7z" fill="#b58cff"/>',light:'<circle cx="12" cy="12" r="5" fill="#ffd45e"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4M4 4l3 3M17 17l3 3M20 4l-3 3M7 17l-3 3" stroke="#ffd45e" stroke-width="2.4"/>',water:'<path d="M12 2c5 7 7 10 7 13a7 7 0 0 1-14 0c0-3 2-6 7-13z" fill="#37b3e6"/>',stone:'<path d="M4 17l3-9 7-3 6 6-1 8H6z" fill="#c79a63"/>',ice:'<path d="M12 1v22M2.5 6.5l19 11M21.5 6.5l-19 11" stroke="#8fd8f5" stroke-width="2.6"/>',wind:'<path d="M2 9h12a4 4 0 1 0-4-4M2 14h16a4 4 0 1 1-4 4" fill="none" stroke="#7fd9b4" stroke-width="2.6"/>',void:'<path d="M12 0l2.5 9.5L24 12l-9.5 2.5L12 24l-2.5-9.5L0 12l9.5-2.5z" fill="#8a6bff"/>',gravity:'<circle cx="12" cy="12" r="6" fill="#ff7d9c"/><ellipse cx="12" cy="12" rx="11" ry="3.5" fill="none" stroke="#ffd0dc" stroke-width="1.8"/>'};
-const THING={
+const THING={rocket:'<svg viewBox="0 0 40 40"><path d="M20 3c6 5 8 11 8 18l-3 7H15l-3-7c0-7 2-13 8-18z" fill="#ff4c9a"/><circle cx="20" cy="16" r="4" fill="#fff3d6"/><path d="M12 20l-6 9 9-1zM28 20l6 9-9-1z" fill="#8a6bff"/><path d="M16 29h8l-4 9z" fill="#ffc46b"/></svg>',
+
  ball:'<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="#ff4c9a"/><path d="M20 2a18 18 0 0 1 0 36c7-10 7-26 0-36zM3 14c10 6 24 6 34 0v12c-10-6-24-6-34 0z" fill="#fff" opacity=".85"/><circle cx="20" cy="20" r="18" fill="none" stroke="#170d3c" stroke-width="2"/></svg>',
  bun:'<svg viewBox="0 0 60 44"><path d="M4 34C4 14 18 4 30 4s26 10 26 30c0 5-6 8-26 8S4 39 4 34z" fill="#fff3df" stroke="#170d3c" stroke-width="2"/><path d="M30 6c-3 5-3 9 0 13M30 6c5 3 8 7 9 12M30 6c-5 3-8 7-9 12" fill="none" stroke="#e3b98a" stroke-width="2.5" stroke-linecap="round"/><circle cx="30" cy="8" r="3" fill="#ff4c9a"/></svg>',
  speaker:'<svg viewBox="0 0 44 60"><rect x="2" y="2" width="40" height="56" rx="6" fill="#241a4c" stroke="#d7ff3e" stroke-width="2.5"/><circle cx="22" cy="18" r="8" fill="#0c0922" stroke="#56e4ff" stroke-width="2.5"/><circle cx="22" cy="41" r="12" fill="#0c0922" stroke="#ff4c9a" stroke-width="2.5"/><circle cx="22" cy="41" r="4" fill="#ff4c9a"/></svg>',
@@ -1376,9 +1655,14 @@ const SKITS=[
  {id:"wave",f:(a,b)=>.9+sc(b,"T-")*.5,all:1,cap:"Все делают волну. {B}, как всегда, чуть позже.",async go(S,a,b){const o=[...S.L].sort((p,q)=>p.x-q.x);for(let k=0;k<2;k++){for(const x of o)if(x!==b){S.leap(x,x.x,0,62,480);await S.wait(150)}await S.wait(380);await S.leap(b,b.x,0,62,480)}S.fx(b,"note",3);S.say(b,"А я с вами!");await S.wait(1100)}}
 ];
 // встреча двух стихий: у каждой пары стихий своя подпись
-const elPair=(a,b)=>{const [p,q]=[a,b].map(x=>ELS.indexOf(elOf(ent(x.m)))).sort((x,y)=>x-y);return PAIRS[ELS[p][0]+"+"+ELS[q][0]]};
-const CHEM={id:"chem",cap:"",async go(S,a,b){const A=ent(a.m).el,B=ent(b.m).el;await S.near(a,b,44);S.fx(a,A,5,0,EFX);await S.jolt(a,18);S.fx(b,B,5,0,EFX);await S.jolt(b,18);await Promise.all([S.leap(a,a.x,0,84),S.leap(b,b.x,0,84),S.wait(230).then(()=>{const m=S.side(a,b)*S.w*.5;S.fx(a,A,4,m,EFX);S.fx(b,B,4,-m,EFX)})]);const v=pairFit(a.m,b.m).total;await S.wait(300);if(v>=70){S.fx(a,"heart",3);S.fx(b,"heart",3);S.say(b,"Мы сработаемся.")}else if(v>=56){S.look(a,2);S.look(b,2);S.fx(a,"star",3);S.say(b,"Интересно с тобой.")}else{S.fx(a,"bang",2);S.fx(b,"bang",2);S.say(b,"Ты всегда так?")}await S.wait(1900)}};
+const elPair=(a,b)=>{const [p,q]=[a,b].map(x=>ELS.indexOf(elOf(ent(x.m)))).sort((x,y)=>x-y);return vr(PAIRS[ELS[p][0]+"+"+ELS[q][0]],pk({a:a.m,b:b.m})+"y")};
+const CHEM={id:"chem",cap:"",async go(S,a,b){const A=ent(a.m).el,B=ent(b.m).el;await S.near(a,b,44);S.fx(a,A,5,0,EFX);await S.jolt(a,18);S.fx(b,B,5,0,EFX);await S.jolt(b,18);await Promise.all([S.leap(a,a.x,0,84),S.leap(b,b.x,0,84),S.wait(230).then(()=>{const m=S.side(a,b)*S.w*.5;S.fx(a,A,4,m,EFX);S.fx(b,B,4,-m,EFX)})]);const v=pairFit(a.m,b.m).total;await S.wait(300);if(v>=60){S.fx(a,"heart",3);S.fx(b,"heart",3);S.say(b,"Мы сработаемся.")}else if(v>=35){S.look(a,2);S.look(b,2);S.fx(a,"star",3);S.say(b,"Интересно с тобой.")}else{S.fx(a,"bang",2);S.fx(b,"bang",2);S.say(b,"Ты всегда так?")}await S.wait(1900)}};
 const most=(L,k,not=[])=>L.filter(x=>!not.includes(x)).sort((a,b)=>sc(b,k)-sc(a,k))[0];
+// салют открывается, когда вас десять
+const SALUTE={id:"salute",n:"Салют",i:"rocket",async go(S){
+  const L=S.L,go=most(L,"T+H+"),shy=most(L,"C-",[go]);S.tell("{A} поджигает фитиль. {B} на всякий случай закрывает глаза.",go,shy);S.look(shy,1);S.box.classList.add("night");
+  for(let i=0;i<5;i++){const x=L[(i*3+1)%L.length],r=S.thing("rocket",.5);await r.fly(x.x,S.H*.72,30,520,x.x,0);r.gone();S.burst(x.x,S.H*.76,["#ff4c9a","#56e4ff","#d7ff3e","#ffc46b","#a58bff"][i]);L.forEach((q,k)=>k%2===i%2&&S.leap(q,q.x,0,30,420).catch(()=>{}));await S.wait(480)}
+  S.look(shy,2);S.say(shy,"Ещё!");L.forEach(x=>S.fx(x,"star",1));await S.wait(1700);S.box.classList.remove("night");L.forEach(x=>S.look(x,0))}};
 const TOYS=[
  {id:"ball",n:"Мяч",i:"ball",async go(S){
    const L=S.L,go=most(L,"T+H+"),shy=L.length>2?most(L,"T-C-",[go]):null,b=S.thing("ball",.36);let cur=go;
@@ -1416,10 +1700,11 @@ const TOYS=[
    await S.wait(900);await S.run(brave,X-S.w*.95,1500,true);b.beat();await S.wait(500);const c=S.thing("cat",.62);await c.fly(X-S.w*.3,0,S.h*.9,520,X,10);S.squash(brave);S.say(brave,"Это просто кот!");L.forEach(x=>{S.look(x,0);S.fx(x,"heart",1)});await S.wait(1500);await c.fly(-60,0,16,1500);S.say(most(L,"W+",[brave])||brave,"Приходи ещё!");await S.wait(1200)}},
  {id:"star",n:"Звезда",i:null,async go(S){
    const L=S.L;S.tell("Падает звезда. Все загадывают желание, и каждый своё.");S.comet();await S.wait(700);for(const x of L)S.look(x,1);await S.wait(700);
-   for(const x of [...L].sort((p,q)=>p.x-q.x)){const i=[...Array(N).keys()].sort((p,q)=>Math.abs(x.z[q])-Math.abs(x.z[p]))[0];S.look(x,2);S.say(x,WISH[i][x.z[i]>0?1:0]);S.fx(x,"star",2);await S.wait(1500)}L.forEach(x=>S.look(x,0))}}
+   for(const x of [...L].sort((p,q)=>p.x-q.x)){const i=[...Array(N).keys()].sort((p,q)=>Math.abs(x.z[q])-Math.abs(x.z[p]))[0];S.look(x,2);S.say(x,turnOf(WISH[i][x.z[i]>0?1:0],S.turn));S.fx(x,"star",2);await S.wait(1500)}L.forEach(x=>S.look(x,0))}}
 ];
+const toysOf=ms=>ms.length>9?[...TOYS,SALUTE]:TOYS;
 function yard(ms){
-  const cap=el("p",{className:"ycap","aria-live":"off"},ms.length>1?"Нажми на кого-нибудь, подбрось пальцем или дай им вещь снизу.":"Пока здесь тихо. Позови кого-нибудь."),toys=el("div",{className:"toys"}),count=el("small",{className:"ycount"}),box=el("div",{className:"yard"+(ms.length>6?" many crowd":ms.length>4?" many":ms.length<4?" few":"")}),more=ms.length>1?btn("link","Ещё сценку",()=>{skip()}):null,wrap=el("div",{className:"ywrap"},box,toys,el("div",{className:"yfoot"},cap,el("div",{className:"yside"},more,count)));
+  const cap=el("p",{className:"ycap","aria-live":"off"},ms.length>1?"Нажми на кого-нибудь, подбрось пальцем или дай им вещь снизу.":"Пока здесь тихо. Позови кого-нибудь."),toys=el("div",{className:"toys"}),count=el("small",{className:"ycount"}),box=el("div",{className:"yard"+(ms.length>6?" many crowd":ms.length>4?" many":ms.length<4?" few":"")}),more=ms.length>1?btn("link","Ещё сценку",()=>{hurry=1;cap.textContent="Занавес! Меняем декорации…";skip()}):null,wrap=el("div",{className:"ywrap"},box,toys,el("div",{className:"yfoot"},cap,el("div",{className:"yside"},more,count)));
   box.innerHTML=`<div class="ysky"></div><picture><source media="(max-width:600px)" srcset="bg/city-m.webp"><img class="ycity" src="bg/city.webp" alt="" decoding="async"></picture><div class="ylights"></div><i class="petal"></i><i class="petal"></i><i class="petal"></i><i class="petal"></i><i class="petal"></i><div class="yrain"></div>`;
   const S={L:[],turn:0,W:0,H:0,w:90,h:90},E="cubic-bezier(.3,0,.3,1)";let dead=false,seen=false,cut=0,next=null,sel=null,order=[],n=0,bag=[],hold=null;const wakes=new Set(),halt=()=>{cut=1;[...wakes].forEach(f=>f());S.L.forEach(x=>x.node.getAnimations({subtree:true}).forEach(k=>k instanceof CSSAnimation||k.cancel()));bag.forEach(e=>e.getAnimations().forEach(k=>k.cancel()))};
   class Stop extends Error{}
@@ -1441,7 +1726,8 @@ function yard(ms){
   S.leap=async(a,x,y,h,ms=520)=>{const x0=a.x,y0=a.y,K=[],pk=Math.max(y0,y)+h-Math.min(y0,y)*0;if(Math.abs(x-x0)>6)S.face(a,x>x0?1:-1);for(let i=0;i<=14;i++){const t=i/14,b=4*t*(1-t);K.push({transform:`translate3d(${(x0+(x-x0)*t).toFixed(1)}px,${(-(y0+(y-y0)*t+(pk-Math.max(y0,y))*b)).toFixed(1)}px,0)`})}a.x=x;a.y=y;a.node.style.zIndex=y?20+Math.round(y):a.zb||10;put(a);await anim(a.node,K,{duration:ms})};
   S.near=async(a,b,gap)=>{const d=S.side(a,b);let x=b.x-d*(S.w*.82+gap);if(x<S.w*.45||x>S.W-S.w*.45){const nx=S.lim(x);await S.run(b,S.lim(nx+d*(S.w*.82+gap)),500);x=nx}if(Math.abs(x-a.x)>10)await S.run(a,x,Math.max(420,Math.min(1200,Math.abs(x-a.x)*3.2)));S.toward(a,b);S.toward(b,a)};
   S.other=(a,b,k)=>S.L.filter(x=>x!==a&&x!==b).sort((p,q)=>sc(q,k)-sc(p,k))[0];
-  S.say=(a,t,lift=0)=>{a.bub?.remove();const b=el("div",{className:"ybub"},t);a.bub=b;box.append(b);const w=b.offsetWidth,x=Math.max(6,Math.min(S.W-w-6,a.x-w/2));b.style.left=x+"px";b.style.bottom=Math.min(S.H-b.offsetHeight-6,S.fl+a.y+S.up(a)+S.h+8+lift)+"px";box.querySelectorAll(".ybub").forEach(o=>{if(o===b)return;const p=o.getBoundingClientRect(),q=b.getBoundingClientRect();if(p.left<q.right&&q.left<p.right&&p.top<q.bottom&&q.top<p.bottom)o.remove()});b.style.setProperty("--p",Math.max(12,Math.min(w-12,a.x-x))+"px");setTimeout(()=>b.remove(),1700)};
+  S.say=(a,t,lift=0)=>{t=turnOf(SAYS[t]||t,S.turn||0);a.bub?.remove();const b=el("div",{className:"ybub"},t);a.bub=b;box.append(b);const w=b.offsetWidth,x=Math.max(6,Math.min(S.W-w-6,a.x-w/2));b.style.left=x+"px";b.style.bottom=Math.min(S.H-b.offsetHeight-6,S.fl+a.y+S.up(a)+S.h+8+lift)+"px";box.querySelectorAll(".ybub").forEach(o=>{if(o===b)return;const p=o.getBoundingClientRect(),q=b.getBoundingClientRect();if(p.left<q.right&&q.left<p.right&&p.top<q.bottom&&q.top<p.bottom)o.remove()});b.style.setProperty("--p",Math.max(12,Math.min(w-12,a.x-x))+"px");setTimeout(()=>b.remove(),1700)};
+  S.burst=(X,Y,c)=>{if(RM)return;for(let i=0;i<16;i++){const p=el("i",{className:"yspark"}),a=i/16*Math.PI*2,r=i%2?74:46;p.style.cssText=`left:${X}px;bottom:${Y}px;background:${c}`;box.append(p);p.animate([{transform:"translate(-50%,50%) scale(1)",opacity:1},{transform:`translate(calc(-50% + ${Math.cos(a)*r}px),calc(50% + ${Math.sin(a)*r+16}px)) scale(.3)`,opacity:0}],{duration:900+i%3*160,easing:"cubic-bezier(.1,.7,.3,1)",fill:"forwards"}).finished.catch(()=>{}).then(()=>p.remove())}};
   S.box=box;S.fx=(a,k,c,dx=0,set=FX)=>{if(RM)return;for(let i=0;i<c;i++){const p=el("i",{className:"yfx"});p.innerHTML=`<svg viewBox="0 0 24 24">${set[k]}</svg>`;p.style.left=a.x+dx+"px";p.style.bottom=S.fl+a.y+S.up(a)+(k==="puff"?0:S.h*.7)+"px";box.append(p);const s=(i-(c-1)/2)*26,up=k==="puff"?10:44+i%3*14;p.animate([{transform:"translate(-50%,0) scale(.3)",opacity:0},{transform:`translate(calc(-50% + ${s*.6}px),${-up*.6}px) scale(1)`,opacity:1,offset:.35},{transform:`translate(calc(-50% + ${s}px),${-up}px) scale(.9)`,opacity:0}],{duration:1100+i*90,delay:i*90,easing:"ease-out",fill:"backwards"}).finished.catch(()=>{}).then(()=>p.remove())}};
   S.tell=(t,a,b)=>caption(t,a,b);
   S.dance=(x,kf,ms,n)=>anim(x.sq,kf,{duration:ms,iterations:n,easing:"ease-in-out"});
@@ -1457,18 +1743,18 @@ function yard(ms){
   const settle=async()=>{const h=homes();await Promise.all(S.L.map(async(a,i)=>{a.y=0;a.node.style.zIndex=a.zb||10;S.look(a,0);S.lean(a,0);if(Math.abs(a.x-h[i])>6)await S.run(a,h[i],520);S.face(a,a.x<S.W/2?1:-1)}))};
   // кому какая сценка подходит: лучшая пара, но так, чтобы участвовали все
   const plan=()=>{const used=new Map();order=SKITS.filter(s=>S.L.length>1&&(S.L.length>2||!["over","tower"].includes(s.id))).map(s=>{let b=null;for(const x of S.L)for(const y of S.L)if(x!==y){const v=s.f(x,y)-(used.get(x)||0)*.7-(used.get(y)||0)*.7;if(!b||v>b.v)b={v,x,y,s}}used.set(b.x,(used.get(b.x)||0)+1);used.set(b.y,(used.get(b.y)||0)+1);return b});const k=seedOf(ms);order=order.map((o,i)=>[hashOf(k+o.s.id),o]).sort((a,b)=>a[0]-b[0]).map(x=>x[1])};
-  function skip(){halt();sel=null}
+  let hurry=0;function skip(){halt();sel=null}
   // сколько сценок компания уже показала
-  const all=[...SKITS.filter(s=>ms.length>1&&(ms.length>2||!["over","tower"].includes(s.id))),...(ms.length>1?[CHEM]:[]),...TOYS].map(s=>s.id),had=new Set((mem.get("aew_yard")||[]).filter(x=>all.includes(x)));
+  const all=[...SKITS.filter(s=>ms.length>1&&(ms.length>2||!["over","tower"].includes(s.id))),...(ms.length>1?[CHEM]:[]),...toysOf(ms)].map(s=>s.id),had=new Set((mem.get("aew_yard")||[]).filter(x=>all.includes(x)));
   const mark=id=>{const k=had.size;had.add(id);if(had.size!==k)mem.set("aew_yard",[...new Set([...(mem.get("aew_yard")||[]),id])]);count.textContent=had.size>=all.length?`Вы видели все ${all.length} сценок`:`Сценки: ${had.size} из ${all.length}`};
-  const tidy=()=>{bag.splice(0).forEach(e=>e.remove());box.classList.remove("rainy","disco")};
+  const tidy=()=>{bag.splice(0).forEach(e=>e.remove());box.classList.remove("rainy","disco","night")};
   const caption=(t,a,b)=>{S.L.forEach(q=>{const on=q===a||q===b;q.zb=on?16:q.bk?8:10;q.node.style.zIndex=q.zb;q.node.classList.toggle("on",on)});cap.replaceChildren(...tell(t,a&&a.m,b&&b.m))};
   const idle=async()=>{for(let i=0;i<9;i++){if(next||cut)break;const a=S.L[(S.turn*3+i*5)%S.L.length];if(i%3===1){S.look(a,1);setTimeout(()=>S.look(a,0),160)}await S.wait(170)}};
   async function loop(){
     if(S.on)return;S.on=true;measure();homes().forEach((x,i)=>{const a=S.L[i];a.x=x;put(a);S.face(a,x<S.W/2?1:-1)});if(S.L.length>1)plan();
     while(!dead&&box.isConnected){
       if(hold||toss||!seen||document.hidden||document.querySelector(".v3,.modal")){await new Promise(r=>setTimeout(r,hold?80:400));continue}
-      tidy();try{cut=0;await settle();await idle();let o=next;next=null;if(!o){if(!order.length){await S.wait(600);continue}o=order[n++%order.length]}S.turn++;mark(o.s.id);if(o.s===CHEM)cap.replaceChildren(el("b",{},`${who(o.x.m)} и ${who(o.y.m)}, ${pairFit(o.x.m,o.y.m).total}%. `),elPair(o.x,o.y)),S.L.forEach(q=>q.node.classList.toggle("on",q===o.x||q===o.y));else if(o.s.cap)caption(o.s.cap,o.x,o.y);await S.wait(350);await o.s.go(S,o.x,o.y);await S.wait(500)}
+      tidy();try{cut=0;await settle();if(!hurry)await idle();hurry=0;let o=next;next=null;if(!o){if(!order.length){await S.wait(600);continue}o=order[n++%order.length]}S.turn++;mark(o.s.id);if(o.s===CHEM)cap.replaceChildren(el("b",{},`${who(o.x.m)} и ${who(o.y.m)}, ${pairFit(o.x.m,o.y.m).total}%. `),elPair(o.x,o.y)),S.L.forEach(q=>q.node.classList.toggle("on",q===o.x||q===o.y));else if(o.s.cap)caption(turnOf(o.s.cap,S.turn),o.x,o.y);await S.wait(350);await o.s.go(S,o.x,o.y);await S.wait(500)}
       catch(e){if(!(e instanceof Stop)){console.error(e);await new Promise(r=>setTimeout(r,1500))}else S.L.forEach(a=>{if(a===hold)return;a.sq.getAnimations().forEach(x=>x.cancel());a.y=0;a.x=Math.max(0,Math.min(S.W,a.x));put(a)})}
     }
   }
@@ -1476,9 +1762,9 @@ function yard(ms){
     if(!S.on||hold||toss||Date.now()-(a.skip||0)<400)return;const i=[...Array(N).keys()].sort((p,q)=>Math.abs(a.z[q])-Math.abs(a.z[p]))[S.turn%2];
     if(!RM)a.tap.animate([{transform:"none"},{transform:"translateY(-26px) scale(.96,1.06)"},{transform:"none"}],{duration:420,easing:"ease-out"});
     if(sel&&sel.a!==a&&Date.now()-sel.t<6000){const x=sel.a,key=[x.m.uid,a.m.uid].sort().join(),k=met.get(key)||0;met.set(key,k+1);const s=k?[...SKITS].filter(q=>!q.all).sort((p,q)=>q.f(x,a)-p.f(x,a))[(k-1)%6]:CHEM;next={s,x,y:a};sel=null;S.L.forEach(q=>q.node.classList.remove("sel"));halt();return}
-    S.L.forEach(q=>q.node.classList.toggle("sel",q===a));a.node.classList.add("on");sel={a,t:Date.now()};setTimeout(()=>{if(sel&&sel.a===a&&Date.now()-sel.t>5900){sel=null;a.node.classList.remove("sel")}},6000);S.say(a,QUIP[i][a.z[i]>0?1:0]);
+    S.L.forEach(q=>q.node.classList.toggle("sel",q===a));a.node.classList.add("on");sel={a,t:Date.now()};setTimeout(()=>{if(sel&&sel.a===a&&Date.now()-sel.t>5900){sel=null;a.node.classList.remove("sel")}},6000);S.say(a,turnOf(QUIP[i][a.z[i]>0?1:0],a.said=(a.said||0)+1));
     // остальные показывают, как к нему относятся
-    if(S.L.length>1){const F=S.L.filter(q=>q!==a).map(q=>[pairFit(a.m,q.m).total,q]).sort((p,q)=>q[0]-p[0]);F.forEach(([v,q])=>{S.toward(q,a);S.fx(q,v>=70?"heart":v>=62?"note":v>=54?"star":"bang",v>=78?3:1)});cap.replaceChildren("Ближе всех: ",el("b",{},who(F[0][1].m)),`, ${F[0][0]}%. `,...(S.L.length>2?["Сложнее всего: ",el("b",{},who(F[F.length-1][1].m)),`, ${F[F.length-1][0]}%. `]:[]),"Теперь нажми на второго.");}
+    if(S.L.length>1){const F=S.L.filter(q=>q!==a).map(q=>[pairFit(a.m,q.m).total,q]).sort((p,q)=>q[0]-p[0]);F.forEach(([v,q])=>{S.toward(q,a);S.fx(q,v>=60?"heart":v>=42?"note":v>=25?"star":"bang",v>=80||v<15?3:1)});cap.replaceChildren("Ближе всех: ",el("b",{},who(F[0][1].m)),`, ${F[0][0]}%. `,...(S.L.length>2?["Сложнее всего: ",el("b",{},who(F[F.length-1][1].m)),`, ${F[F.length-1][0]}%. `]:[]),"Теперь нажми на второго.");}
   };const met=new Map();
   // взять и подбросить: сцена замирает, пока сущность в руке
   const grab=a=>{
@@ -1494,11 +1780,2526 @@ function yard(ms){
     n.addEventListener("pointerup",up);n.addEventListener("pointercancel",up);
   };let toss=false;
   ms.forEach((m,i)=>{const c=ent(m),spr=el("i",{className:"yspr"});spr.style.backgroundImage=`url(ents/pose/${c.id}.webp)`;const sq=el("span",{className:"ysq"},spr),tp=el("span",{className:"ytap"},sq),a={m,z:m.z,x:0,y:0,spr,sq,tap:tp};a.node=el("button",{type:"button",className:"yact","aria-label":`${who(m)}, ${c.n}`,onclick:()=>tap(a)},tp,el("b",{},who(m)));box.append(a.node);S.L.push(a);if(ms.length>6&&i%2){a.node.classList.add("back");a.bk=true;a.zb=8};tp.style.animationDelay=-i*.7+"s";grab(a)});
-  TOYS.forEach(t=>{const b=el("button",{type:"button",className:"toy",onclick:()=>{if(!S.on||toss)return;next={s:t,x:S.L[0],y:S.L[0]};halt();sel=null}});b.innerHTML=t.i?THING[t.i]:`<svg viewBox="0 0 24 24">${FX.star}</svg>`;b.append(t.n);toys.append(b)});
+  if(ms.length>9)toys.classList.add("full");toys.style.setProperty("--n",toysOf(ms).length);toysOf(ms).forEach(t=>{const b=el("button",{type:"button",className:"toy",onclick:()=>{if(!S.on||toss)return;next={s:t,x:S.L[0],y:S.L[0]};halt();sel=null}});b.innerHTML=t.i?THING[t.i]:`<svg viewBox="0 0 24 24">${FX.star}</svg>`;b.append(t.n);toys.append(b)});
   const io=new IntersectionObserver(e=>{seen=e[e.length-1].isIntersecting;if(seen&&!S.on)loop()},{threshold:.25});io.observe(box);
   const ro=new ResizeObserver(()=>{if(S.on&&box.clientWidth&&Math.abs(box.clientWidth-S.W)>2){measure();homes().forEach((x,i)=>{S.L[i].x=x;put(S.L[i])});halt()}});ro.observe(box);
   wrap.end=()=>{dead=true;io.disconnect();ro.disconnect()};
   return wrap;
+}
+// ——— разнообразие: у каждой мысли несколько текстов, и каждая компания получает свои ———
+// Выбор зависит от номера компании: внутри неё у всех одно и то же, в соседней другое.
+const mixOf=s=>{let h=2166136261;for(const c of String(s))h=Math.imul(h^c.charCodeAt(0),16777619);h^=h>>>15;h=Math.imul(h,2246822507);h^=h>>>13;h=Math.imul(h,3266489909);return(h^h>>>16)>>>0};
+const vr=(x,key="")=>Array.isArray(x)?x[mixOf((view.group||"")+"~"+key)%x.length]:x;
+const some=(L,n,key,name=(x,i)=>i)=>L.map((x,i)=>[mixOf((view.group||"")+"~"+key+name(x,i)),x]).sort((a,b)=>a[0]-b[0]).slice(0,n).map(x=>x[1]);
+const pk=p=>[p.a,p.b].map(m=>m.h+m.z[0].toFixed(1)).sort().join();
+// строки идут в том же порядке, что и основа, варианты через «|»
+const lines=t=>t.trim().split("\n").map(l=>l.split("|").map(x=>x.trim()));
+const more=(get,set,t)=>lines(t).forEach((v,i)=>set(i,[get(i),...v]));
+const polesV=(D,t,minusFirst)=>more(i=>D[i>>1][i%2],(i,v)=>{D[i>>1][i%2]=v},t);
+
+lines(`
+fire+fire|Два костра рядом. Издалека видно, вблизи жарко.|Салют без инструкции. Красиво, но отойдите на пять метров.
+fire+storm|Бензин и зажигалка. В хорошем смысле. Почти всегда.|Вместе вы за час сделаете то, на что другим нужен месяц. И сломаете тоже.
+fire+light|Фейерверк днём и свечка ночью. Вас хватает на любое время суток.|Один зажигает, другой показывает, куда идти.
+fire+water|Чайник. Один кипит, другой становится горячее. Кто-то должен вовремя снять с плиты.|Баня. Сначала тяжело дышать, потом не хочется уходить.
+fire+stone|Печка. Один горит, другой хранит тепло ещё сутки.|Вулкан. Снаружи спокойно, внутри всё готово.
+fire+ice|Мороженое в жару. Долго не простоит, зато какое удовольствие.|Глинтвейн на морозе. Вам обоим от этого лучше.
+fire+wind|Воздушный шар. Один греет, другой несёт. Куда, никто не спросил.|Искры летят далеко. Предупредите соседей.
+fire+void|Маяк. Один светит, другой темнота, ради которой это нужно.|Костёр под звёздами. Разговор сам становится важным.
+storm+storm|Два грома. Кто первый замолчит, тот проиграл.|Короткое замыкание. Свет гаснет во всём квартале, зато весело.
+storm+light|Вспышка фотоаппарата. Моргнуть не успели, а воспоминание готово.|Неоновая вывеска. Гудит, мигает, и все к вам идут.
+storm+water|Гроза на море. Не лезьте между ними.|Фен и ванна. Держите дистанцию, когда оба на взводе.
+storm+stone|Молния бьёт в скалу. Скала спрашивает: «Ты всё?»|Розетка и вилка. Один даёт ток, другой крепко держится за стену.
+storm+ice|Кубик льда в газировке. Шипит, трещит, освежает.|Буря в морозилке. Тихо снаружи, а внутри решается судьба мира.
+storm+wind|Ураган с планом. План меняется каждые десять минут.|Вы заходите в комнату, и бумаги взлетают со стола.
+storm+void|Радиосигнал из ниоткуда. Понимаете его только вы.|Гроза на другой планете. Красиво, и никто не поверит.
+light+light|Два солнца. Загорите все, кто рядом.|Гирлянда. Одна лампочка погаснет, вторая светит за двоих.
+light+water|Радуга. Нужно чуть солнца и чуть слёз.|Аквариум с подсветкой. На вас можно смотреть и успокаиваться.
+light+stone|Витраж. Крепкая рама и свет, который через неё идёт.|Скамейка на солнце. Сюда приходят посидеть все.
+light+ice|Солнечный день в феврале. Слепит, бодрит, и нос холодный.|Бриллиант. Один гранит, другой заставляет сиять.
+light+wind|Воздушный змей. Одному небо, другому радость на земле.|Окно настежь в мае. С вами хочется начать всё заново.
+light+void|Проектор и экран. Кино получается, только когда вы оба на месте.|Луна днём. Странно видеть вас рядом, и глаз не отвести.
+water+water|Два озера с тайным проливом. Всё, что знает один, знает и другой.|Слезы на титрах. Потом чай. Потом снова слезы.
+water+stone|Аквариум. Один течёт, другой следит, чтобы не на пол.|Вода камень точит. Медленно. Камень делает вид, что не замечает.
+water+ice|Айсберг. Видно немного, а главное у вас внизу.|Коктейль. Один даёт вкус, другой не даёт закипеть.
+water+wind|Парусник. Без одного стоите, без другого тонете.|Брызги. Рядом с вами никто не остаётся сухим.
+water+void|Колодец. Крикните что-нибудь, и ответ придёт через минуту. Зато честный.|Подводная лодка. Глубоко, тихо, и связь только с избранными.
+stone+stone|Два шкафа. Вас не сдвинуть, зато всё на полках.|Крепость. Снаружи неприступно, внутри пьют чай.
+stone+ice|Северный полюс и сейф. Секреты у вас в полной безопасности.|Каток. Гладко, крепко, и падать на вас больно.
+stone+wind|Флюгер. Один стоит, другой крутит. Направление вы всегда знаете.|Мельница. Пока один шумит, другой мелет муку.
+stone+void|Обсерватория. Крепкие стены и окно в бесконечность.|Метеорит. Прилетел из космоса и лежит. Очень довольный.
+ice+ice|Два кубика в стакане. Стоите рядом, звените и не признаётесь, что вам хорошо.|Шахматы на морозе. Молча, долго, с огромным уважением.
+ice+wind|Метель. Вдвоём вы заметёте любой неудобный вопрос.|Кондиционер. Спасаете, когда у остальных закипает голова.
+ice+void|Луна с той стороны. Никто не был, все хотят узнать.|Две формулы на одной доске. Доказательство сходится.
+wind+wind|Два пакета на перекрёстке. Танцуете красиво, пока не разнесёт.|Сквозняк. Дверь хлопнула, вас уже нет.
+wind+void|Спутник. Один летает, другой не против.|Космический мусор и мечты. Иногда это одно и то же.
+void+void|Две чёрные комнаты и один фонарик. Интересно же, что там.|Вы молчите на одну тему. Остальные гадают какую.
+fire+gravity|Комета на орбите. Горит, но возвращается.|Костёр, к которому всех тянет. И никто не помнит, кто позвал.
+storm+gravity|Маятник под током. Качается широко и бьёт точно.|Два полюса. То притягивает, то отталкивает, и всё это за один вечер.
+light+gravity|Солнечная система. Один светит, другой держит всех по местам.|Диско-шар. Крутится, блестит, и весь зал вокруг.
+water+gravity|Водопад. Один падает, другой знает зачем.|Якорь и море. Качает, но не уносит.
+stone+gravity|Гиря. Вы оба понимаете, что лёгких путей не будет, и довольны.|Гора и её подножие. Обойти вас проще, чем подвинуть.
+ice+gravity|Сосулька в марте. Все ходят осторожно и смотрят вверх.|Лёд на спутнике Юпитера. Холодно, далеко, и внутри целый океан.
+wind+gravity|Йо-йо. Один улетает, другой держит верёвочку.|Парашют. Один тянет вниз, другой делает так, чтобы было мягко.
+void+gravity|Чёрная дыра на двоих. Пятнадцать минут разговора, а на часах утро.|Космос держится на таких, как вы. Чем именно, учёные ещё не поняли.
+gravity+gravity|Два магнита. Либо не оторвать, либо не прижать. Поверните одного.|Вокруг вас всегда кто-то крутится. Решите уже, чья это орбита.
+`).forEach(([k,...v])=>{PAIRS[k]=[PAIRS[k],...v]});
+
+polesV(COMMON,`
+Вы выходите из дома за минуту после слова «погнали».|Оба терпеть не можете очереди. На этом можно строить дружбу.|«Потом» в вашем языке отсутствует.
+Опоздаете вместе и с достоинством.|Оба считаете, что спешка придумана для других.|Завтрак у вас плавно становится обедом. И никто не против.
+Оба спросите «ты поел?» раньше, чем «привет».|Когда один злится на весь мир, другой уже ставит чайник.|Спорите только о том, кто кому уступит место.
+Комплименты у вас звучат как ругань. Но вы-то знаете.|Оба не выносите сладких речей. Поэтому верите друг другу.|«Нормально» от любого из вас стоит десяти «супер» от других.
+Помните дни рождения, обиды и любимый вкус мороженого друг друга.|Если один переедет, другой переедет через месяц. Случайно.|Старые переписки у обоих целы. Обеих сторон.
+Никто не спросит «ты где пропадал?». И это лучшее в вас.|Дружите без абонентской платы.|Можете не видеться полгода и начать с середины фразы.
+Соревнуетесь даже в том, кто меньше соревнуется.|Скажи одному «слабо», и вы оба уже делаете.|Планы на год у вас длиннее, чем список покупок.
+Оба давно выиграли в главном: вам и так нормально.|Диван для двоих. Амбиции остались в прихожей.|Чужие успехи вас радуют и ни к чему не обязывают.
+Прежде чем рискнуть, оба читаете отзывы. Все. До единого.|Ваш любимый жанр: «давай сначала посчитаем».|У вас есть запасной план для запасного плана.
+Карту вы открываете, когда уже заблудились.|Оба решаете сердцем. Сердце иногда берёт кредит.|«А давай!» говорите хором. Думаете потом, тоже хором.
+Лучшая встреча: каждый в своём углу, и никто не разговаривает.|Оба радуетесь, когда встречу отменили. Но дружите крепко.|Вдвоём вам не тесно. Втроём уже шумно.
+Пошли за хлебом, вернулись с тремя новыми знакомыми.|Тишина длится у вас секунды четыре.|Где вы двое, там уже вечеринка. Даже в поликлинике.
+У вас обоих есть список. И список списков.|Приходите за десять минут и ждёте друг друга, довольные.|Чужой криво стоящий стул видите оба. И оба встаёте.
+Общий беспорядок сближает: ищете ключи вместе.|«Где-то было» для вас точный адрес.|Дедлайн вы замечаете по звуку, когда он пролетает мимо.
+Одно слово, и оба под столом. Со стороны это пугает.|Из любой неприятности у вас через час готов номер.|Мемы вы шлёте вместо «доброе утро».
+Оба не притворяетесь, что смешно, если не смешно.|С вами не бывает неловких шуток. Их просто нет.|Говорите о важном без перемигиваний. Это редкость.
+Дождь в отпуске? «Зато не жарко», хором.|Вы оба верите, что автобус вот-вот приедет. И он приезжает.|Плохой день у вас длится до первого пирожка.
+Вам не нужно объяснять, почему грустно в хорошую погоду.|Любимые песни у обоих такие, что соседи волнуются.|Радость вы проверяете на прочность. Зато она настоящая.
+Горит чайник? Один спросит «вкусно хоть?».|Ваш общий пульс ниже, чем у обычного кота.|На краю света вы бы достали бутерброды.
+Утюг вы проверяете в четыре глаза.|Один начинает волноваться, второй подхватывает. Как хор.|«Ты доехал?» пишете одновременно.
+Через полчаса ваш разговор уже про жизнь осьминогов в космосе.|У вас есть общий мир, и у него уже есть карта.|«А представь» у вас вместо «здравствуй».
+Чудес не ждёте, поэтому всё работает.|Инструкцию вы читаете и ей следуете. Уникальный случай.|Мечты у вас с размерами и ценой. Поэтому сбываются.
+Оба слышите, как изменился голос. На полтона.|Поссорились молча, помирились молча. Никто ничего не понял.|Точку в конце сообщения замечаете оба. И оба не спите.
+Обидеть вас можно только официальным письмом.|Прямо сказали, прямо ответили, пошли есть.|Намёков не понимаете оба, поэтому ссор на пустом месте нет.
+`);
+
+more(i=>DIFF[i],(i,v)=>{DIFF[i]=v},`
+Один нажимает «дальше», второй читает первую строку. Дайте друг другу пять минут форы.|«Уже иду» и «сейчас» у вас значат разное. Проверяйте по часам.|Одному скучно ждать, другому страшно бежать. Чередуйте: раз по-твоему, раз по-моему.
+Один говорит «ну ты даёшь», другой три дня думает, что это значило.|Один обнимает, другой терпит объятия. По расписанию терпеть легче.|Правда без упаковки против упаковки без правды. Встретьтесь посередине.
+Один считает дни тишины, другой не заметил, что они были.|Одному друг это каждый день, другому это навсегда, но раз в месяц.|«Почему не написал?» и «а что-то случилось?». Вот и вся ваша ссора.
+Один говорит о целях, другой о том, что ужин остывает. Правы оба.|Один спросит «и что дальше?», другой ответит «дальше чай».|Один не умеет отдыхать, другой умеет за двоих. Обменяйтесь опытом.
+«Я чувствую» против «я посчитал». Пусть решает монетка, она не обидится.|Один уже купил, другой ещё сравнивает. Через неделю вещь снимут с продажи.|Одному нужна причина, другому хватает настроения. Скажите об этом вслух, и ссора кончится.
+Один зовёт «ещё пару человек», другой уже ищет пальто.|Одному вечер удался, если было тридцать человек. Другому, если никого.|Один заряжается от людей, другой от розетки в пустой комнате.
+Один знает, где лежат ножницы. Другой только что их там не положил.|«Я уберу» и «когда?». На этом слове всё и начинается.|У одного порядок, у другого «творческий порядок». Поделите полки.
+«Я же пошутил» здесь не извинение. Попробуйте просто извиниться.|Один смеётся на похоронах хомячка. Другой копал могилу.|Если лицо серьёзное, шутку лучше приберечь. Хотя бы на час.
+«Да всё будет хорошо!» иногда звучит как «я тебя не слышу».|Один видит лужу, другой в ней небо. И оба намочат ноги.|Одному нужно поныть, другой бросается спасать. Спросите: «Тебе помочь или послушать?»
+Один спит, другой читает новости и толкает его в бок.|«Расслабься» никого ещё не расслабило. Предложите чай.|Один волнуется за двоих, другой за это не платит. Скажите спасибо.
+«А если крыша из стекла?» «А кто будет её мыть?» И так весь ремонт.|Один видит дракона, другой видит облако. Облако и правда похоже.|Один придумывает, другой спрашивает «зачем». Не каждый раз нужен ответ.
+Один бросил фразу и забыл. Другой с ней живёт.|Один ждёт, что догадаются. Другой не догадается никогда. Просто скажите.|У одного кожа тонкая, у другого её как будто две. Поделитесь.
+`);
+
+const nameS=lines(`
+Красная кнопка~Собраться и уехать раньше, чем закончится разговор об этом.|Пятая скорость~Успеть за выходные то, на что другим нужен отпуск.
+Завтра начнём~Лечь на траву и три часа обсуждать облака.|Черепаший совет~Доехать позже всех и увидеть больше всех.
+Общий плед~Накормить, обогреть и отправить домой с контейнером.|Кухня в полночь~Слушать одного так, будто остального мира нет.
+Наждачка~Разобрать чужую идею так, что она станет лучше.|Без сиропа~Посоветовать честно. Больно, но один раз.
+Свои навсегда~Собраться всем составом, даже если двое в других городах.|Стая~Приехать впятером на проблему, с которой справился бы один.
+Перелётные~Случайно встретиться в чужом городе и провести лучший вечер.|Каждый сам по себе, но вместе~Отпуск, где у каждого свой маршрут и общий ужин.
+Завоеватели~Прийти на любительский турнир и отнестись к нему слишком серьёзно.|Список побед~Поспорить, что сможете, и смочь.
+Клуб любителей дивана~Посмотреть сезон за ночь и не пожалеть.|И так сойдёт~Праздник без повода, плана и уборки.
+Совет стратегов~Купить всё со скидкой и доказать это таблицей.|Семь раз отмерь~Планировать отпуск дольше, чем он длится. И с удовольствием.
+Авось и компания~Сесть не в тот поезд и не пожалеть.|Монетка решит~Поужинать там, где меню не поймёт никто.
+Библиотека~Сидеть в одной комнате, молчать и считать это праздником.|Тихий час~Уехать туда, где не ловит связь, и не заметить этого.
+Проходной двор~Познакомить между собой половину города.|Громче всех~Спеть в караоке так, что запомнит охрана.
+Швейцарские часы~Провести праздник по расписанию. С перерывом на веселье.|Отряд контейнеров~Собрать вещи на неделю в одну сумку. И всё найти.
+Куда я положил~Найти то, что искали в прошлом году.|Творческий беспорядок~Приготовить ужин из того, что нашлось. Нашлось странное.
+Нас попросили тише~Быть теми, на кого оборачивается всё кафе.|Цирк уехал~Превратить скучную очередь в представление.
+Серьёзные люди~Поговорить так, что после этого хочется менять жизнь.|По делу~Решить за вечер то, что другие обсуждают год.
+Лето круглый год~Устроить пикник в ноябре и не заметить холода.|Зато живы~Рассмеяться посреди полного провала.
+Клуб грустных песен~Молчать об одном и том же. Это лечит.|Поздний троллейбус~Гулять ночью и говорить то, чего днём не скажешь.
+Ноль паники~Застрять, сломаться, опоздать и отлично провести время.|Каменные лица~Выиграть в покер у кого угодно.
+А вдруг~Взять с собой всё. И оно пригодится другим.|Комитет спасения~Заметить беду за неделю до того, как она случится.
+Кто пустил фантазёров~Построить из коробок замок. В двадцать пять лет. Или в сорок.|Мысли вслух~Придумать игру, в которую потом играет весь двор.
+Руки из плеч~Починить то, что мастер посоветовал выбросить.|Без сказок~Сделать просто, быстро и чтобы работало.
+Антенны~Понять, что пора уходить, по одному взгляду.|Шестое чувство~Приехать без звонка. И вовремя.
+Танковая дружба~Наговорить друг другу всего и вместе пойти за пельменями.|Толстая кожа~Пережить комментарии родственников на любом празднике.
+`);
+SQUAD.forEach((p,i)=>p.forEach((s,j)=>{p[j]=[s,...nameS[i*2+j].map(x=>x.split("~"))]}));
+
+Object.keys(HOLE).forEach((k,i)=>{HOLE[k]=[HOLE[k],...lines(`
+Все вежливо ждут, пока начнёт кто-то другой. Считайте до трёх и начинайте хором.|Стартёра в комплекте нет. Заведите фразу-пинок, например «три, два, поехали».
+С амбициями тихо. Зато и выгорать некому. Хотите сдвинуться, поспорьте на пиццу.|Никто не зовёт вас на вершину. Проверьте, может, вам туда и не надо.
+Считать никто не любит. Пусть бюджетом занимается тот, кто проиграет жребий.|Решаете сердцем все разом. Дайте кому-нибудь роль зануды на один вечер.
+Будильник общий, а толку нет. Говорите всем время на час раньше. Да, всем.|Порядок к вам не заходит. Хотя бы билеты храните у того, кто теряет меньше.
+Паникуете дружно и на голоса. Назначьте спокойного по очереди.|Чужая тревога у вас прилипает сразу. Сначала еда, потом решения.
+Новое у вас появляется со скрипом. Раз в месяц делайте то, чего никто не пробовал.|Фантазии в дефиците. Возьмите чужую традицию и испортите её по-своему.
+`)[i]]});
+const roleS=lines(`
+говорит «погнали», когда никто ещё не понял куда|нажимает на кнопку, пока остальные читают инструкцию
+знает маршрут, время и где там туалет|единственный человек, который открывал карту
+спрашивает «ты как?» и ждёт настоящего ответа|замечает, кто сегодня молчит дольше обычного
+собирает всех, кто расползся|стоит на месте, пока остальных мотает
+шутит, когда уже почти поздно|включает нужную песню в нужную секунду
+превращает «скучно» в «ого»|приходит с идеей и не уходит без согласия
+исчезает и возвращается с историей|спрашивает «а кто сказал, что так надо?»
+говорит раз в час, но в точку|сидит рядом, и становится тише
+проверяет, все ли пристегнулись|говорит «стоп» за секунду до глупости
+портит сказку и спасает деньги|спрашивает то, о чём неловко спрашивать
+`);
+ROLES.forEach((r,i)=>{r[2]=[r[2],...roleS[i]]});
+
+more(i=>ABOUT[i>>2][i%4],(i,v)=>{ABOUT[i>>2][i%4]=v},`
+Пока все бегут, видит, куда бежать не стоило.|Рядом с этим человеком время идёт медленнее. Это лечит.
+Будит всех одним словом «пошли».|Успевает сделать, пока остальные выбирают, с чего начать.
+Кофе остынет, поезд уедет, а шнурок ещё не завязан.|На «собирайся» отвечает «уже», лёжа.
+Обгоняет собственный план. И потом не помнит, был ли он.|Ждать умеет секунд сорок.
+Скажет, что у тебя шпинат в зубах. Настоящий друг.|Не хвалит просто так, поэтому похвалу запоминаешь на годы.
+Люди рассказывают этому человеку всё. Даже кассиры.|Умеет извиниться так, что неловко становится всем.
+Комплимент звучит как диагноз.|Спорит, даже когда согласны.
+Говорит «мне не сложно», когда очень сложно.|Не может сказать «нет» и поэтому везёт чужой шкаф.
+Не спрашивает «где ты?». Рада тебе любая минута.|Даёт свободу всем, начиная с себя.
+Помнит, как вы познакомились, и что на тебе было.|Приедет. Можно даже не объяснять зачем.
+Забывает ответить. Но думает о вас. Кажется.|В планах на «когда-нибудь» числится мастером.
+Хранит обиду так же бережно, как и подарки.|Проверяет, были ли вы в сети.
+Счастье находит в булочке. И делится.|Не завидует никому, и рядом тоже перестаёшь.
+Не бросает на середине. Даже плохой фильм.|Заставляет поверить, что получится, и получается.
+Может всё. Но зачем?|Рекорды ставит только по лежанию.
+Отпуск проводит по пунктам.|Проигрыш в лото помнит с позапрошлого года.
+Угадывает лучший столик, лучший день и лучший момент.|Верит людям сразу. И чаще всего не зря.
+Читает мелкий шрифт. Все спасены.|Знает, чем кончится, ещё на первой серии.
+Покупает палатку, хотя шли за хлебом.|На вопрос «почему?» отвечает «захотелось».
+Сравнивает две одинаковые гречки.|Радуется, но сначала проверяет договор.
+Через пять минут знает имя бармена, его мамы и собаки.|Рядом никто не остаётся в углу.
+Замечает то, что в шуме потеряли все.|Одиночество превращает в отпуск.
+Рассказывает твой секрет, потому что «все же свои».|Боится тишины больше, чем темноты.
+Отвечает на звонок сообщением «что случилось?».|Репетирует фразу «мне пора» с самого порога.
+Находит выход, потому что вход потерян.|Не расстраивается из-за планов. Их и не было.
+Знает, где паспорт. Твой тоже.|Обещание записывает. И выполняет.
+Три раза возвращается домой: за телефоном, за ключами и за собой.|Сдаёт всё в последнюю минуту. В чужую последнюю минуту.
+Переставляет тарелки в чужой посудомойке.|Отдыхает строго с двух до четырёх.
+С этим человеком не страшно быть серьёзным.|Не прячется за шутками. Говорит как есть.
+Рассмешит даже налоговую.|Один взгляд, и важное совещание сорвано.
+Спрашивает «а что смешного?» и правда хочет знать.|Анекдот рассказывает с введением и выводами.
+Не может остановиться. Помогите.|На вопрос «как ты?» отвечает номером на пять минут.
+Не говорит «не грусти». Просто сидит рядом.|Ценит хорошее вдвойне: проверяет, настоящее ли оно.
+Находит плюс даже в понедельнике.|После разговора хочется открыть окно и петь.
+На дне рождения вспоминает, что годы идут.|Ждёт подвоха даже от подарка.
+Утешает погодой, когда умер телефон.|Про беду сообщает словами «ну есть нюансик».
+Заранее знает, где запасной выход.|Проверит трижды, поэтому ничего и не случается.
+Рядом сердце само замедляется.|В аврале говорит тихо, и все начинают слышать.
+Прощается так, будто вы улетаете на Марс.|Гуглит симптом и прощается с близкими.
+На крик «пожар!» отвечает «сейчас, доем».|Не замечает, что все давно переживают.
+Обещанное существует, его можно потрогать.|Чинит, а не сочувствует. И это лучше.
+Видит в луже портал. И ты уже тоже.|Любую скуку превращает в приключение за минуту.
+Сказке задаёт вопросы по технике безопасности.|«Как обычно» считает лучшим блюдом в меню.
+Отвечает на вопрос, который задали вчера.|Рассказывает сон дольше, чем он снился.
+Не держит зла: не заметил, что было за что.|Рядом можно ляпнуть, и мир не рухнет.
+Чувствует ссору за два дня до неё.|Слышит «всё нормально» и сразу едет.
+О твоей грусти узнаёт последним в чате.|Спросит «ты плачешь?», когда уже закончился платок.
+Прочитала бы и паузу между буквами. Находит там обиду.|Чужое плохое настроение уносит домой.
+`);
+// без рода: правим строки, где он пробрался
+const fixA=(i,j,k,t)=>{ABOUT[i][j][k]=t};
+fixA(2,0,1,"Не спрашивает «где ты?». Радуется любой минуте.");fixA(2,2,2,"Говорит «надо увидеться» и правда в это верит.");fixA(11,2,1,"О твоей грусти узнаёт после всего чата.");fixA(11,3,1,"Читает даже паузу между буквами. И находит там обиду.");fixA(11,0,1,"Не держит зла, потому что не замечает, за что.");
+
+more(i=>TEACH[i>>1][i%2],(i,v)=>{TEACH[i>>1][i%2]=v},`
+Пить чай, пока он горячий, и никуда не смотреть.|Идти пешком, даже если опаздываешь.
+Нажимать «отправить», не перечитывая семь раз.|Выходить из дома с первого раза.
+Говорить «мне не нравится» и не умирать после этого.|Спорить и оставаться друзьями.
+Обнимать первым движением, а не последним.|Говорить «спасибо» длиннее, чем одним словом.
+Не ждать ответа, глядя в телефон.|Дружить без отчётов.
+Звонить просто так, без повода.|Помнить дни рождения без подсказки.
+Лежать в воскресенье и не считать это провалом.|Проигрывать и заказывать десерт.
+Доводить «когда-нибудь» до конкретного четверга.|Просить больше, чем дают.
+Прыгать, не измерив глубину. Ну хотя бы в бассейн.|Покупать мороженое без сравнения цен.
+Спать с решением одну ночь.|Читать, под чем подписываешься.
+Говорить с соседями в лифте. Это не больно.|Звать гостей, даже если дома не идеально.
+Уходить с вечеринки, когда хочется, а не когда все.|Молчать и не чинить тишину.
+Терять ключи и сохранять лицо.|Менять план без траура по старому.
+Класть вещь туда, откуда она взята. Фантастика, но работает.|Приходить вовремя. Для начала раз в год.
+Молчать, когда хочется пошутить. Иногда.|Говорить «мне больно», а не «ха-ха».
+Шутить, когда всё плохо. Особенно тогда.|Носить смешные носки на серьёзные встречи.
+Грустить без чувства вины.|Признавать, что день не удался, и идти спать.
+Радоваться сразу, не дожидаясь подвоха.|Говорить «зато» хотя бы раз в день.
+Проверять прогноз погоды до похода, а не во время.|Бояться вовремя. Это полезно.
+Выключать утюг один раз.|Верить, что молчание в чате это просто молчание.
+Прибивать полку, а не рисовать её.|Просыпаться в этом мире. Тут тоже интересно.
+Спрашивать «а что, если?» хотя бы по пятницам.|Рисовать на полях.
+Пропускать чужие слова мимо. Половину точно можно.|Не искать обиду в точке.
+Замечать, когда у друга другой голос.|Спрашивать «что случилось?» дважды. Во второй раз ответят.
+`);
+// из заметных черт берём одну: в другой компании те же двое прочтут про другую
+const near2=(L,min,key)=>{const a=L.filter(x=>x[0]>min).sort((x,y)=>y[0]-x[0]),t=a.filter(x=>x[0]>a[0][0]*.55).slice(0,3);return t.length?t[mixOf((view.group||"")+"~"+key)%t.length]:L.sort((x,y)=>y[0]-x[0])[0]};
+const weekNo=()=>Math.floor((today()+3)/7);
+const HOLE2=Object.fromEntries(Object.entries(HOLE).map(([k,v])=>[k,v.map(t=>t.replace("Волнуются все","Волнуетесь оба").replace("Паникуете дружно и на голоса","Паникуете дуэтом").replace("Решаете сердцем все разом","Оба решаете сердцем").replace("Говорите всем время на час раньше. Да, всем.","Ставьте время на час раньше. Оба."))]));
+// каждый понедельник компания получает следующие восемь историй из своей колоды
+const scenesOf=()=>{const D=some(SCENES,SCENES.length,"sc",x=>x.id),k=weekNo()*8%D.length;return[...D,...D].slice(k,k+8)};
+const linesOf=()=>{const keep=["bond","spark"],r=some(LINES.filter(l=>!keep.includes(l.id)),5,"ln",x=>x.id);return LINES.filter(l=>keep.includes(l.id)||r.includes(l))};
+const turnOf=(x,n)=>Array.isArray(x)?x[(mixOf(view.group||"")+n)%x.length]:x;
+// стрелки на карте: у каждой черты по нескольку объяснений
+const lineS={laugh:lines(`
+Комплимент это или приговор, непонятно. Но смешно.|Одно слово, и ты плачешь от смеха и немного от обиды.|Шутит с каменным лицом. Проверяйте пульс.
+Пересказывает фильм, которого нет.|Из одной ложки делает спектакль на час.|Даёт прозвища чайнику, лифту и начальнику.
+Рассказывает, как всё плохо, и это лучший стендап года.|Боится голубей. Очень подробно боится.|Кричит на навигатор. Навигатор молчит. Все лежат.
+Смеётся так, что шутка уже не нужна.|Заражает весь стол за три секунды.|Поёт не те слова и не сдаётся.
+Молчит весь вечер, потом говорит одно слово. Занавес.|Шепчет комментарии. Слышишь только ты.|Поднимает бровь, и ты уже под столом.
+Не шутит. Просто так живёт.|Говорит серьёзно о том, о чём серьёзно нельзя.|Смешнее всего, когда злится на инструкцию.
+`),night:lines(`
+Скажешь «всё нормально», а в ответ: «Не ври».|Вспомнит, что именно тебе помогло в прошлый раз.|Молчит рядом так, что говорить уже не нужно.
+Голос такой, что можно укачивать корабли.|Рядом понимаешь: никто не умер, всё решаемо.|Ставит чайник, и мир перестаёт шататься.
+Скажет «хватит ныть», и почему-то правда хватит.|Не жалеет, а вытаскивает.|Назовёт вещи своими именами, и страшное сразу мельче.
+Доведёт до смеха прямо сквозь слёзы.|Пришлёт кота в шляпе. В три ночи. Поможет.|Высмеет твою беду так, что она обидится и уйдёт.
+Возьмёт трубку в любое время. Даже во сне.|Останется, пока не уснёшь.|Приедет с едой и без вопросов.
+Задаст три вопроса, и окажется, что выход есть.|Найдёт номер нужного врача, юриста и пиццерии.|Составит план спасения. С приложением.
+`),lure:lines(`
+«Через десять минут у подъезда». И трубку уже положили.|Говорит «погнали» раньше, чем объяснит куда.|Стоит у двери с твоей курткой.
+«А давай проверим, правда ли там призраки?»|Находит объявление «требуются смельчаки» и записывает двоих.|Предлагает ночной заплыв. В ноябре.
+«Я тут познакомился с людьми, у них есть лодка».|Зовёт на пять минут. Возвращаетесь утром.|Уже всем пообещано, что ты придёшь.
+Показывает три аргумента и билет на твоё имя.|«Это выгодно». И вот вы на острове.|Рассчитывает всё, кроме твоего желания спать.
+«Хуже точно не будет». Бывало и хуже, но было смешно.|Спорит на желание. И выигрывает.|Придумывает вам легенду и чужие имена.
+Молчит, молчит, а потом: «Поехали к морю».|Предлагает редко, поэтому все сразу собираются.|Говорит «можешь не ехать» так, что едешь.
+`),calm:lines(`
+Говорит медленно, и сердце догоняет.|При этом человеке стыдно паниковать.|Смотрит на пожар и ищет зефир.
+Достаёт из сумки именно то, чего не хватало.|«По порядку. Что первое?» И становится легче.|Помнит номер брони. Всегда.
+Начинает репортаж с места катастрофы. Катастрофа смешная.|Называет беду глупым именем, и она уменьшается.|Предлагает заплакать хором. На счёт три.
+Укрывает пледом без спроса.|Держит за руку в самолёте. И не комментирует.|Наливает суп. Суп решает.
+Паникует громче тебя, и ты вдруг взрослый человек.|Знает всё о худшем исходе. Он не такой уж страшный.|Говорит «мне тоже страшно». И уже не страшно.
+Просто не замечает, что что-то случилось.|Спрашивает «есть будешь?». Вопрос закрыт.|Пожимает плечами с таким талантом, что хочется тоже.
+`)};
+LINES.forEach(L=>{if(!lineS[L.id])return;const f=L.x;L.x=(a,b)=>f(a,b).map(([k,t],i)=>[k,[t,...lineS[L.id][i]]])});
+lineS.lure[2][0]="«Я тут кое с кем разговорился, у них есть лодка».".replace("Я тут кое с кем разговорился, у них есть лодка","Тут люди с лодкой, нас ждут");
+Object.assign(LINES[1],{t:["От кого каждый смеётся сильнее всего.","Кто кого доводит до слёз. От смеха."]});
+LINES[2].t=["К кому каждый пойдёт, когда плохо.","Чей номер наберут в три часа ночи."];LINES[3].t=["Кто кого втянет в историю.","Из-за кого вы окажетесь в чужом городе без зарядки."];LINES[4].t=["Рядом с кем каждому спокойнее всего.","Кто кому заменяет валерьянку."];LINES[5].t=["Чему один может научить другого.","Чего одному не хватает, а у другого в избытке."];LINES[6].t=["Где чаще всего заискрит и как это погасить.","Из-за чего хлопнет дверь и что с этим делать."];
+// ещё две карты
+LINES.push(
+ {id:"tease",n:"Подколы",c:"#c8f04a",t:["Кто кого подкалывает чаще всего.","Кто чья любимая мишень."],v:(a,b,f)=>a.z[7]*.9-a.z[1]*.5+Math.abs(a.z[6]-b.z[6])*.3+Math.abs(a.z[4]-b.z[4])*.3+(b.z[11]<0?.3:0)+f.friend/80,x:(a,b)=>[["O-",["За потерянные ключи. Опять.","За «я почти вышел». Уже год.","За рюкзак, в котором живёт бутерброд."]],["O+",["За список списков.","За подписанные контейнеры.","За фразу «по плану у нас»."]],["C-",["За «а вдруг». На каждый «а вдруг» есть ответ.","За пять проверок одного утюга.","За аптечку размером с чемодан."]],["R-",["За покупки в час ночи.","За три ненужные вещи с распродажи.","За веру в гороскоп по чётным дням."]],["T-",["За скорость. То есть за её отсутствие.","За завтрак в два часа дня.","За «сейчас», которое длится вечно."]],["S-",["За голосовые по семь минут.","За знакомство с каждым голубем.","За «ой, я случайно рассказал всем»."]],["I+",["За теорию про дельфинов.","За идею, которую лучше не вспоминать.","За взгляд в окно посреди разговора."]],["F+",["За слёзы на рекламе.","За анализ одного смайлика.","За вопрос «ты не обижаешься?»."]],["A+",["За «я просто немного поработаю» в отпуске.","За грамоту с олимпиады на стене.","За будильник в субботу."]]],to:1,top:"Главная мишень для шуток"},
+ {id:"envy",n:"Восхищение",c:"#ffa7e0",t:["Чему каждый тихо завидует. По-хорошему.","Что каждый хотел бы украсть у другого."],v:(a,b)=>Math.max(...b.z.map((x,i)=>Math.max(0,x-a.z[i]))),x:(a,b)=>[["T+",["Умению начать прямо сейчас.","Энергии. Где её продают?","Тому, как быстро всё решается."]],["W+",["Тому, как легко говорить людям хорошее.","Умению обнять и не застыть.","Терпению к чужим глупостям."]],["B+",["Верности. Без громких слов.","Тому, как хранятся старые дружбы.","Умению быть рядом годами."]],["A+",["Упорству. Просто железному.","Тому, как мечта становится задачей.","Умению не бросать на середине."]],["R+",["Холодной голове в горячий момент.","Тому, что всегда есть запасной план.","Умению не покупать лишнее."]],["S+",["Умению быть в одиночку и не скучать.","Внутренней тишине.","Лёгкости, с которой отклоняются приглашения."]],["O+",["Чистому столу. И вообще.","Тому, что вещи сами находятся.","Привычке делать, а не обещать."]],["H+",["Умению смеяться над своим провалом.","Лёгкости. Абсолютной.","Тому, как шутка находится сама."]],["M+",["Вере в то, что всё получится.","Хорошему настроению с утра. Подозрительно.","Умению видеть солнце в луже."]],["C+",["Нервам. Сделаны из троса.","Сну без будильника и мыслей.","Спокойствию в очереди."]],["I+",["Голове, в которой столько миров.","Тому, что скучно не бывает.","Умению придумать из ничего."]],["F+",["Тому, как точно считываются люди.","Умению слышать несказанное.","Тонкости. Самой настоящей."]]],to:1,top:"Больше всего восхищаются здесь"});
+LINES[7].x=(f=>(a,b)=>f(a,b).map(([k,t])=>[k,t.map(x=>x.replace("За «я почти вышел». Уже год.","За «почти на месте». Уже год.").replace("За «ой, я случайно рассказал всем».","За секрет, который знает весь район."))]))(LINES[7].x);
+
+// награды парочкам: ещё двадцать шесть
+const both=k=>(a,b)=>Math.min(sc(a,k),sc(b,k)),mixd=(k,q)=>(a,b)=>Math.max(Math.min(sc(a,k),sc(b,q)),Math.min(sc(b,k),sc(a,q)));
+DUO.push(
+ ["Штаб-квартира","Все планы компании рождаются здесь. Остальных просто ставят в известность.",both("O+R+")],
+ ["Магазин «Лишнее»","Вдвоём в торговый центр не пускать. Последний раз купили надувного фламинго.",both("R-T+")],
+ ["Радио без кнопки «выкл»","Говорят одновременно и отлично друг друга слышат.",both("S-H+")],
+ ["Тихий заговор","Переглянулись, и решение принято. Остальные узнают потом.",both("S+F+")],
+ ["Пожарная команда","Когда все кричат, эти двое ищут огнетушитель.",both("C+O+")],
+ ["Склад забытых вещей","Два зонта, три зарядки и чей-то паспорт. Всё это сейчас у кого-то в такси.",both("O-T+")],
+ ["Клуб честных отзывов","Не спрашивайте их про новую стрижку, если не готовы.",both("W-R+")],
+ ["Группа поддержки","Хвалят так, что ты уже почти летишь.",both("W+M+")],
+ ["Философы на кухне","Начали с сериала, закончили смыслом жизни. Чай остыл дважды.",both("I+F+")],
+ ["Два капитана","Корабль один. Плывёт он сразу в обе стороны.",both("A+W-")],
+ ["Олимпийский резерв","Превращают в соревнование даже чистку картошки.",both("A+T+")],
+ ["Сонное царство","Встреча в полдень у них считается ранней.",both("T-O-")],
+ ["Архив компании","Помнят, кто что сказал в позапрошлом июле.",both("B+O+")],
+ ["Конструкторское бюро","Придумают кровать из поддонов и на ней же уснут.",both("I+O+")],
+ ["Двойная порция драмы","Сломанный ноготь здесь проживают как финал сезона.",both("F+C-")],
+ ["Свободная касса","Никто никому ничего не должен. Держится годами.",both("B-C+")],
+ ["Плохой и добрый","Один требует скидку, другой извиняется. Скидку дают.",mixd("W-A+","W+F+")],
+ ["Шило и подушка","Одного не остановить, другого не поднять. Встречаются в кафе посередине.",mixd("T+S-","T-S+")],
+ ["Сценарист и продюсер","Один видит дракона, другой считает, сколько он ест.",mixd("I+","R+")],
+ ["Человек-праздник и его тень","Один на сцене, другой держит куртку и гордится.",mixd("S-H+","S+W+")],
+ ["Тревога и валерьянка","Один спрашивает «а вдруг?», другой отвечает «ну и что».",mixd("C-","C+")],
+ ["Ключи у него, адрес у неё".replace("Ключи у него, адрес у неё","Один теряет, другой находит"),"Идеальный круговорот вещей в природе.",mixd("O-","O+F+")],
+ ["Шутка и смех","Один говорит, другой падает. Остальные платят за билет.",mixd("H+","M+W+")],
+ ["Якорь и парус","Одному домой, другому за горизонт. Поэтому вы плывёте и не тонете.",mixd("B+C+","B-T+")],
+ ["Мечта и дедлайн","Один обещает космос, другой уточняет, к какому числу.",mixd("I+O-","O+A+")],
+ ["Суд присяжных","Любой ваш спор закончится у них. Решение обжалованию не подлежит.",both("R+C+")]
+);
+// места: теперь двадцать шесть, компании достаётся восемь
+PLACES.push(
+ ["Пунктуальность","O+C-","Приходит так рано, что помогает открывать.","Живёт в своём часовом поясе."],
+ ["Харизма","S-M+","Входит в комнату, и в ней становится светлее.","Харизма есть. В режиме инкогнито."],
+ ["Самоирония","H+C+","Первым делом смеётся над собой. Конкурентам нечего добавить.","Шутку про себя рассмотрит в течение трёх рабочих дней."],
+ ["Спонтанность","T+R-","Чемодан собран всегда. В нём только шляпа.","Спонтанность внесена в календарь на четверг."],
+ ["Злопамятность","B+F+W-","Помнит, кто не вернул карандаш в третьем классе.","Простит раньше, чем вы закончите извиняться."],
+ ["Дипломатия","W+R+","Помирит кошку с пылесосом.","Скажет как есть. Дипломаты уже выехали."],
+ ["Выживание в лесу","R+C+O+","Добудет огонь, воду и сигнал.","Попросит у медведя зарядку."],
+ ["Внутренний ребёнок","H+I+","Не устоит перед лужей и воздушным шариком.","Внутренний ребёнок сдал экзамены и работает бухгалтером."],
+ ["Мудрость","R+S+","Скажет одну фразу, и ты запишешь её на холодильник.","Совет даст смелый. Лучше сделать наоборот."],
+ ["Энергия","T+M+","Заряжает телефоны прикосновением.","Осталось четыре процента. С утра."],
+ ["Подозрительность","C-R+","Проверил даже эту страницу на подвох.".replace("Проверил даже эту страницу на подвох","Ищет подвох даже в этой строчке"),"Откроет дверь любому, кто скажет «это я»."],
+ ["Романтика","F+I+M+","Видит знаки судьбы в чеке из магазина.","Дарит на праздник сковородку. Хорошую."],
+ ["Командир","A+W-S-","Раздаёт указания, даже когда едет пассажиром.","«Как все, так и я». И все смотрят друг на друга."],
+ ["Загадочность","S+I+","Никто не знает, где этот человек был вчера.","Рассказывает всё о себе ещё до знакомства."]
+);
+
+more(i=>{const k=Object.keys(NEED)[i/3|0];return NEED[k][1+i%3]},(i,v)=>{NEED[Object.keys(NEED)[i/3|0]][1+i%3]=v},`
+Старт не проблема: кто-то уже в дверях.|Раскачиваться не придётся, вас раскачают.
+Все готовы, никто не начинает.|«Ну что, идём?» звучит шестой раз.
+Кто первым встал со стула, тот и главный по старту.|Поставьте таймер на пять минут. По звонку выходите все.
+Кто-то уже всё продумал, расслабьтесь.|Маршрут есть, время есть, даже салфетки есть.
+План звучит как «разберёмся на месте».|У каждого в голове свой план, и они не знакомы.
+Запишите в чат: где, когда и кто берёт еду. Всё.|Дайте одному человеку право решать до ужина.
+Сломалось? Ну, бывает. Едем дальше.|Кризис вы встречаете с бутербродом в руках.
+Один ахнул, и ахают все.|Любая мелочь разрастается до размеров катастрофы.
+Сначала еда, потом выводы.|Назначьте самого спокойного ответственным за новости.
+Никто никого не бросит и не высмеет.|Обиды тут живут минут десять.
+Слова летают острые. Берегите уши.|«Я просто честно» прозвучит раз пять.
+За каждую колкость с вас один комплимент.|Ругайте идею, а не человека.
+Смеяться будете даже там, где не положено.|Плохие моменты сразу становятся историями.
+Слишком серьёзно для такого дела.|Шутка повисает в воздухе. Там ей и жить.
+Включите самое глупое видео за год.|Объявите приз за худшую шутку.
+Хорошее настроение включено в стоимость.|Даже дождь вы назовёте освежающим.
+К вечеру повеет тоской.|Кто-то скажет «всё равно не получится». И все задумаются.
+Берите сладкое. Много.|Начните с того, что точно получится.
+Держитесь вместе, даже когда можно разойтись.|Отставших тут ждут.
+К середине половина уже по своим делам.|Каждый думает, что его и так не хватятся.
+Договоритесь о точке сбора. И о времени.|Одно общее дело на всех, иначе разбредётесь.
+Скучно не будет: фантазия работает без выходных.|Из ничего вы сделаете событие.
+Делаете как всегда. Как всегда и выйдет.|Все ждут идею. Идея не приходит.
+Пусть каждый принесёт одну глупую мысль.|Спросите у ребёнка. Серьёзно.
+Уставших тут замечают раньше, чем они сядут на пол.|Кто-то уже протягивает воду.
+Кому-то плохо, а остальные узнают завтра.|Про чужую усталость догадаетесь по хлопку двери.
+Договоритесь о слове «пауза». Без объяснений.|Каждый присматривает за одним человеком. По кругу.
+Идёте в ногу, и это редкость.|Никто не ждёт и никто не бежит.
+Одни уже там, другие ещё ищут второй ботинок.|Половина торопит, половина тормозит.
+Разделитесь на быстрых и неспешных. Встреча на финише.|Быстрые отвечают за билеты, медленные за еду.
+Шума и тишины вам нужно поровну.|Никто не прячется и никто не навязывается.
+Одному нужен праздник, другому берушы.|Кто-то ищет компанию, кто-то выход.
+Заведите тихий угол. И не ходите туда с вопросами.|Чередуйте: час вместе, час порознь.
+Чистота у вас значит одно и то же.|Никто не считает чужие чашки.
+Одного бесит крошка, другой не видит слона.|Носки на полу станут темой дня.
+Дела на бумажке, бумажка на холодильнике.|Кто не убирает, тот платит за пиццу.
+Хотят все, поэтому и получится.|Никого не нужно уговаривать.
+К третьему часу интерес тает.|«А нам точно это надо?» спросят вслух.
+Придумайте приз. Любой.|Делайте полчаса, потом решайте, продолжать ли.
+Один говорит, остальные делают. Мир и порядок.|Главный есть, и корона ему не жмёт.
+Либо командуют все, либо никто.|Решение принято. Потом ещё одно. Потом обратное.
+Бросьте жребий, кто сегодня главный.|Каждый решает за свою часть, и точка.
+`);
+NEED.space[2][1]="Одному нужен праздник, другому беруши.";
+
+// оценки словами
+const mw=(D,t)=>more(i=>D[i],(i,v)=>{D[i]=v},t);
+mw(BOND,`
+Как будто знакомы с прошлой жизни|Одна голова на двоих, и та смеётся|Осторожно, вы можете срастись
+Рядом легко дышится|Хорошая пара для любого вечера|Звоните друг другу чаще
+Притираетесь, и это слышно|Половина совпала, половина спорит|Нормально. Как у людей
+Любите друг друга через одного|Дружба с инструкцией|В маленьких дозах прекрасно
+Масло и вода|Два будильника на разное время|Как вас вообще посадили рядом
+`);
+mw(MODES.love.bond,`
+Кажется, пора выбирать фамилию коту|Так смотрят в кино, в последней сцене
+Бабочки в животе и мир на кухне|Есть всё, чтобы было надолго
+Любовь возможна. Работа тоже|Свидание удастся, если никто не опоздает
+Искры есть, проводка слабая|Роман на одну весну
+Через неделю поделите кота|Ваша химия больше похожа на опыт со взрывом
+`);
+mw(MODES.flat.bond,`
+Можно брать ипотеку|Соседи мечты. Даже чашки стоят ровно
+Дома хорошо, холодильник не поделён|Ужинать будете вместе, и это приятно
+Нужен один график и две ванные|Терпимо, если есть дверь
+Скотч посередине комнаты|Любите приезжать друг к другу. Ключевое слово: приезжать
+Хозяйка услышит вас первой|Один останется, другой останется в истории
+`);
+mw(MODES.work.bond,`
+Берите заказ любой сложности|Конкурентам пора нервничать
+Дело пойдёт. Возможно, даже вовремя|Хорошая команда на трудный проект
+Получится, если поделить обязанности|Нужен срок и человек с палкой
+Проект назовут поучительным|Созвон, чтобы назначить созвон
+Уволитесь оба. Даже если фирма ваша|Вдвоём вы сделаете вдвое меньше
+`);
+NICE.forEach((x,i)=>{x[1]=[x[1],...lines(`
+Легенда, а не день|Вас будут просить повторить
+Хорошо идёт|Почти без жертв
+Серединка на половинку|Сойдёт. И посмеётесь
+Держитесь там|Сложно, зато закаляет
+Полный провал. Берите камеру|Не надо. Правда, не надо
+`)[i]]});
+const toget=lines(`
+Коротко и весело: кофе на сорок минут или кино, где можно молчать. Неделю в палатке не надо.|Встречаться при свидетелях. Втроём вам легче, чем вдвоём.|Переписываться. На письме вы оба гораздо приятнее.|Играть друг против друга. Энергии хватит, а посуда останется цела.
+Всё подряд: и отдыхать, и затевать общее дело.|Хоть ремонт, хоть отпуск. Главное, не расходиться надолго.|Открыть что-нибудь своё. Хотя бы традицию по пятницам.|Собирать остальных. Вокруг вас двоих всем хорошо.
+Болтать, гулять, ездить куда глаза глядят. Рядом вам легче, чем за общей работой.|Ужинать, смеяться и никогда не заводить общую таблицу.|Отпуск без планов. А деньги считает кто-то третий.|Смотреть плохие фильмы и комментировать каждую сцену.
+Делать что-то общее. Один проект сблизит вас быстрее десяти вечеринок.|Собрать шкаф. Говорить не придётся, а дружить начнёте.|Готовиться к чему-то сложному. В деле вы лучше, чем за столом.|Взять одну задачу на двоих и не обсуждать чувства до финиша.
+Начать с малого: один вечер, одно дело на двоих. Дальше станет понятно.|Прогулка с целью: дойти, купить, вернуться. Разговор появится сам.|Попробовать новое для обоих. Глупо выглядеть лучше вдвоём.|Приготовить одно блюдо. Кто режет, кто мешает, решит характер.
+`);
+
+// для пары, соседей и работы: [держит, ломает, правило] ещё по два варианта
+const modeS={love:`
+Никому не приходится просить «побудь со мной».~Одному мало сообщений в день, другому много одного.~Придумайте короткий знак «я тут». Хватит смайлика.|«Скучаю» и «и я» приходят почти одновременно.~Один уже выбрал шторы, другой ещё выбирает, оставаться ли на ночь.~Говорите о сроках вслух. Молчание каждый понимает по-своему.
+Утром кто-то обязательно нальёт второму кофе.~«Ты мне нравишься» у вас звучит как «ну, пойдёт».~Обнимайтесь молча. Слова подтянутся.|Прозвища у вас уже стыдно произносить при людях.~Комплимент здесь надо выпрашивать, с двух сторон.~Записки. На бумаге вы оба смелее.
+Плохой день распознаётся по звуку ключа в двери.~Новую стрижку заметят через неделю. Оба.~Спрашивайте «что ты сейчас чувствуешь?». Да, странно. Работает.|Вы умеете просить прощения раньше, чем обидели.~Один вздыхает, другой уточняет, не простуда ли.~Хочешь цветы, скажи «хочу цветы».
+Планы на субботу совпадают без переговоров.~Одному нужно в гости, другому нужно, чтобы гости ушли.~Приходить можно вместе, уходить порознь.|Вам одинаково хорошо и в толпе, и вдвоём.~На чужой свадьбе один танцует, другой ищет, где посидеть.~Договоритесь о слове «домой». И не спорьте с ним.
+Смеётесь в самый неподходящий момент. Вместе.~Один лечит обиду шуткой, другой от этого обижается ещё раз.~Сначала «прости», потом шутка. Порядок важен.|У вас уже есть шутка, которую не объяснить.~Шутка про маму была лишней. Будет лишней и завтра.~Составьте список запретных тем. Три пункта.
+Можете обсудить трудное и не хлопнуть дверью.~Оба умеют придумать трагедию из фразы «поговорим вечером».~Никогда не пишите «надо поговорить» без темы.|После ссоры вы просто идёте есть.~Ревность, тревога и три часа ночи. Классика.~Спать ложитесь помирившись. Или хотя бы накормленными.
+Радуетесь и грустите в одном ритме.~Один говорит «ура», другой «посмотрим».~Дайте одному час погрустить, а другому час порадоваться. Потом меняйтесь.|Плохое настроение не застаёт вас обоих сразу.~Чужая хандра кажется упрёком. Это не упрёк.~Спросите: «Это про меня?» Почти всегда нет.
+Мечтаете в одну сторону.~Одному переезд ради мечты, другому мечта в шаге от дома.~Выберите одну общую цель. Пусть даже это палатка.|Успех одного второй празднует громче.~Один вечно занят, другой вечно ждёт.~Один вечер в неделю без работы. Священный.`,
+flat:`
+Полотенца висят ровно, и никто не знает, чья это заслуга.~У одного всё на местах, у другого места на всём.~Общие комнаты по правилам, свои как угодно.|Беспорядок у вас общий и дружелюбный.~Чашка простоит в комнате до появления жизни.~Раз в неделю час уборки под музыку. Вместе.
+Вечером вам обоим нужно одно и то же: люди или покой.~Караоке в десять вечера и мигрень за стеной.~Табличка на двери: зелёная «заходи», красная «меня нет».|Никто не вздрагивает от звонка в дверь. Или вздрагивают оба.~Один говорит с порога, другому нужно сорок минут тишины.~Первые полчаса дома никто ни с кем не разговаривает.
+Потоп вы обсудите за чаем. Стоя в воде.~Скрипнула дверь, и вы оба не спите.~Договоритесь, кто смотрит, что там за шум. По чётным дням один.|Квитанции вас не пугают.~Из одной протечки вырастет разговор о том, как всё плохо.~Заведите копилку на поломки. И нервы целы, и кран.
+Последний кусок пирога вы уступаете друг другу до утра.~Замечание о крошках прозвучит как объявление войны.~Просьба, а не приказ. «Пожалуйста» бесплатно.|Заболел один, суп варит другой.~«Это не моя чашка» станет любимой фразой.~Раз в месяц ужин без разговоров о быте.
+Встаёте и ложитесь почти вместе, и никто никого не будит.~Блендер в семь утра. Комментарии излишни.~Громкие приборы только после девяти.|В коридоре вы не сталкиваетесь. Танец отработан.~Один собирается пять минут, другой занимает зеркало на час.~Второе зеркало. Самая выгодная покупка года.
+Дела делаются как-то сами. То есть вами.~Лампочка перегорела в марте. Скоро снова март.~Одно дело в неделю каждому. Без обсуждений.|Счета оплачены, цветы политы.~Цветы вы завели зря.~Напоминание в телефоне. У обоих. С громким звуком.`,
+work:`
+Кто-то из вас закроет задачу, даже если погаснет свет.~Начатых дел у вас семь. Законченных, ну, скоро будет.~Новое не брать, пока не сдано старое.|Файл назван правильно. Уже победа.~Последняя версия называется «финал_точно_3».~Одна папка, одно имя, один ответственный.
+Риски посчитаны до того, как стали новостями.~Смету вы напишете после того, как закончатся деньги.~Прежде чем обещать клиенту, посмотрите друг на друга и посчитайте до пяти.|Один взгляд на договор, и подвох найден.~«Да ладно, прорвёмся» здесь считается стратегией.~Спросите третьего. Того, кто скучный.
+Скучных решений у вас не бывает.~Сделаете ровно то, что просили. А просили ерунду.~Подсмотрите у чужой отрасли. Там давно придумали.|Из провала вы сделаете новый продукт.~Логотип будет синий. Как у всех.~Десять плохих идей за десять минут. Одиннадцатая будет хорошей.
+В понедельник вы оба правда хотите начать.~Мотивация ушла на обед и не вернулась.~Делите работу на куски по одному часу. И кофе после каждого.|Никто не спрашивает «а это обязательно?».~Оба ждут, что другому это нужнее.~Напишите, зачем вам это. Повесьте над столом.
+Правки прилетают, пока ещё горячо.~Одному срочно вчера, другому нормально к пятнице.~Срок называйте датой и часом. Не словом «скоро».|Вы думаете на одной скорости, и созвоны короткие.~Пока один объясняет, другой уже сделал. Не то.~Сначала повторите задачу вслух. Потом бегите.
+Плохое письмо от заказчика вы читаете вслух и смеётесь.~Одно «есть правки», и у вас обоих выходной испорчен.~Письма после семи вечера не открывать.|Сервер упал. Вы нет.~Паника размножается в переписке.~В кризис звоните, а не пишите.
+Кто главный, решилось само и без крови.~Две концепции, две презентации, один очень уставший клиент.~Кто принёс заказ, тот и решает.|Один предлагает, другой доводит. Никто не меряется.~Правки к правкам к правкам.~Последнее слово по чётным дням у одного, по нечётным у другого.`};
+Object.entries(modeS).forEach(([k,t])=>lines(t).forEach((v,i)=>{const p=MODES[k].p[i];[3,4,5].forEach((j,q)=>{p[j]=[p[j],...v.map(x=>x.split("~")[q].trim())]})}));
+const duelS={love:`B+A-|Кто захочет жить вместе через неделю
+S-|Кто познакомит с родителями на третий день
+C-F+|Кто перечитает переписку перед сном
+H+|Кто испортит романтический момент шуткой
+O-|Кто забудет про годовщину
+W-|Кто скажет «я же не сержусь» и сердится
+I+M+|Кто устроит сюрприз на крыше
+T-|Кто будет собираться на свидание два часа
+R+|Кто спросит, сколько стоил букет
+W+O+|Кто запомнит, как другой пьёт кофе`,flat:`O+W-|Кто составит правила и повесит на дверь
+H+S-|Кто устроит вечеринку в среду
+C-|Кто проснётся от шороха и разбудит другого
+A+|Кто поставит турник и будет считать вслух
+I+O-|Кто заведёт кактус, рыбок и забудет про них
+R-|Кто закажет третью доставку за день
+T-|Кто досидит в ванной до вмешательства спасателей
+W+|Кто накормит чужих гостей
+S+|Кто сделает вид, что дома никого нет
+B+|Кто заплачет при переезде`,work:`C-|Кто перепроверит письмо восемь раз
+H+|Кто уронит созвон одной шуткой
+O+C+|Кто сдаст раньше срока и промолчит
+R-T+|Кто пообещает клиенту невозможное
+A+T+|Кто ответит на письмо в отпуске
+W+|Кто возьмёт на себя чужую вину
+T-O-|Кто скажет «почти готово», ещё не начав
+R+W-|Кто найдёт ошибку в чужой таблице и покажет всем
+I+|Кто нарисует на полях дракона вместо графика
+S+|Кто проведёт созвон без камеры и звука`};
+Object.entries(duelS).forEach(([k,t])=>MODES[k].duel.push(...lines(t)));
+// ——— ещё шестнадцать историй «если вместе»: каждой компании на неделю достаётся семь ———
+const story6=(t,e)=>({b:lines(t).map(l=>l.length>4?l:l.slice(0,4)),e:lines(e)[0]});
+[
+ ["ikea","Собираем шкаф",{order:3,plan:3,calm:2,lead:2,warm:1},`
+Коробка|O+R+|{A} раскладывает винты по кучкам и считает.|Инструкцию унёс ветер. Или вы.
+Шаг 1|T+|{A} уже что-то прикручивает. Кажется, задом наперёд.|Полчаса смотрите на картинку с человечком. Человечек доволен.
+Шаг 4|A+W-|{A} уверенно говорит «это сюда». {B} молча показывает на рисунок.|Все говорят «давай ты».|R+
+Шаг 7|C-|{A} находит лишний винт и не может думать ни о чём другом.|Осталось шесть винтов. Никого это не смущает.
+Шаг 9|H+|{A} залезает в шкаф и отказывается выходить.|Работаете молча, как хирурги.
+Финал|B+W+|{A} фотографирует всех на фоне шкафа. Шкаф чуть наклонился.|Дверца не закрывается. Называете это дизайном.`,"Шкаф стоит, дружба тоже. Лишних деталей ноль.|Шкаф стоит, если не дышать.|Теперь у вас есть полка. И никто не разговаривает."],
+ ["heist","Идеальное ограбление",{plan:3,calm:3,lead:2,ideas:2,loyal:1},`
+Штаб|R+|{A} чертит схему здания. С вентиляцией.|План на салфетке. Салфеткой уже вытерли стол.
+Роли|H+I+|{A} приносит всем усы и чужие имена.|Идёте в своей одежде и под своими именами.
+Вход|S-W+|{A} отвлекает охрану разговором. Охрана рассказывает про развод.|Охранника обходите на цыпочках. Он машет вам рукой.
+Сейф|C+O+|{A} открывает замок с третьей попытки и не потеет.|Код от сейфа приклеен на сейфе.
+Тревога|C-|{A} шепчет «всё пропало» громче сирены. {B} закрывает этот рот шоколадкой.|Сирена воет, вы спокойно выбираете лифт.|C+
+Отход|T+|{A} ведёт машину. Все пристёгнуты и молятся.|Уезжаете на автобусе. С пересадкой.`,"Про вас снимут фильм. Вы будете ругать актёров.|Унесли не то, зато унесли красиво.|Вас поймали, потому что кто-то вернулся за шарфом."],
+ ["island","Необитаемый остров",{plan:2,calm:3,loyal:2,care:1,order:1,ideas:2},`
+Берег|C+|{A} осматривается и говорит: «Ну, зато море».|Час кричите. Чайки кричат в ответ.
+День 1|O+A+|{A} строит шалаш. С прихожей.|Спите под пальмой. Кокосы голосуют против.
+День 3|I+|{A} делает удочку из шнурка и серёжки.|Питаетесь бананами. Всё ещё бананами.
+День 7|S-H+|{A} даёт имена крабам и знакомит с ними остальных.|Разговоры кончились. Слушаете волны.
+День 12|W-A+|{A} и {B} делят остров на две страны. Визы дорогие.|Границ нет, всё общее. Даже единственная расчёска.|A+
+Корабль|B+|{A} машет кораблю, но немного грустит.|Корабль проходит мимо. Вы спорите, чья очередь была дежурить.`,"Спасателей вы угощаете ужином и не спешите собираться.|Вернулись загорелыми и с новыми правилами дружбы.|Одного краба вы взяли с собой. Он единственный вёл себя прилично."],
+ ["wedding","Гуляем на свадьбе",{laugh:2,light:2,start:2,space:2,warm:2},`
+12:00|O-T-|{A} гладит рубашку в такси.|Все одеты и готовы. Тамада нервничает.
+14:00|F+|{A} плачет уже на входе. Невесту ещё не видно.|Глаза сухие. Едите оливки.
+16:00|S-H+|{A} берёт микрофон. Забрать его никто не может.|Тост читаете по бумажке. Коротко.
+18:00|T+|{A} ловит букет, хотя стоит в другом конце зала.|Букет падает на пол. Все делают шаг назад.
+20:00|M+S-|{A} водит хоровод. {B} пытается пройти к торту и попадает в хоровод.|Танцуете плечами, сидя.|S+
+Полночь|S+|{A} сидит на крыльце с чужой бабушкой. Это лучший разговор вечера.|Уходите последними. Свет уже выключен.`,"Вас теперь зовут на свадьбы незнакомых людей.|Подарок вручили, салат унесли.|На фото вы есть. На всех фото у вас закрыты глаза."],
+ ["band","Собираем группу",{ideas:3,want:2,laugh:1,lead:2,tempo:2},`
+Название|I+H+|{A} предлагает «Мокрый тостер». Остальное уже не важно.|Название ищете месяц. Пока вы просто «группа».
+Репетиция|T-O-|{A} приходит к последнему припеву.|Все вовремя. Соседи тоже.
+Песня|F+M-|{A} пишет текст. После первого куплета хочется обнять стену.|Поёте чужое. Зато знаете слова.
+Спор|W-|{A} говорит, что барабаны громкие. {B} играет громче.|Все хвалят всех. Звучит ужасно.|A+
+Концерт|C-|{A} забывает слова и поёт список покупок.|На сцене вы спокойны. Зал пуст.
+Слава|A+|{A} уже даёт автограф. Курьеру.|Записываете песню на телефон и слушаете сами.`,"Вторую песню просят три раза.|Маме понравилось. Мама просит потише.|Распались из-за творческих разногласий. То есть из-за пиццы."],
+ ["mystery","Детектив в поезде",{plan:3,care:2,calm:2,ideas:2,laugh:1},`
+Вагон 1|C-|{A} говорит, что проводник странный. Проводник просто устал.|Подозрительного никто не замечает. Кроме трупа в меню: рыба.
+Вагон 3|F+|{A} замечает, что дама в шляпе врёт.|Все пассажиры кажутся милыми.
+Купе|O+R+|{A} рисует схему, кто где сидел.|Улики складываете в пакет с бутербродами.
+Допрос|S-W+|{A} пьёт чай со всеми подозреваемыми и знает их детство.|Вопросы задаёте по списку из фильма.
+Версия|I+|{A} уверяет, что виноваты близнецы. {B} просит сначала найти близнецов.|Версий нет. Есть чай.|R+
+Развязка|A+S-|{A} собирает всех в вагоне-ресторане и держит паузу.|Преступник признаётся сам: вы очень медленно думали.`,"Дело раскрыто за две станции до конечной.|Преступник найден. Ваши чемоданы нет.|Виноваты оказались вы. Не спрашивайте."],
+ ["cat","Заводим общего кота",{care:3,warm:2,order:2,loyal:2,lead:1},`
+Приют|W+F+|{A} выбирает самого грустного. Потом ещё одного.|Кот выбирает вас. Вздыхает и выбирает.
+Имя|I+H+|{A} предлагает назвать кота «Бухгалтерия».|Кота зовут Кот.
+Ночь 1|T-C+|Кот спит на {A}. Шевелиться нельзя никому.|Кот бегает до утра. Вы тоже.
+Диван|O+|{A} покупает когтеточку. Кот благодарит и точит диван.|Дивана больше нет.
+Ветеринар|C-|{A} волнуется в очереди сильнее кота. {B} держит обоих.|Кот здоров, счёт большой.|C+
+Год|B+|{A} празднует день рождения кота. С колпаками.|Кот считает вас прислугой. И прав.`,"Кот доволен. Большей похвалы не бывает.|Кот терпит. Вы ходите тихо.|Кот ушёл к соседям. Там график кормления."],
+ ["reality","Попали в шоу на выживание",{want:3,loyal:2,calm:2,start:2,lead:1},`
+Кастинг|S-|{A} за минуту рассказывает продюсеру всю жизнь.|В анкете у всех «ну, обычный человек».
+Выпуск 1|A+|{A} собирается побеждать. Все остальные собираются есть.|Никому не нужна победа. Режиссёр плачет.
+Выпуск 3|W-|{A} говорит на камеру то, что думает. {B} узнаёт это из эфира.|Все хвалят друг друга. Рейтинги падают.|F+
+Испытание|T+C+|{A} съедает жука раньше всех и просит добавки.|Жука рассматриваете час. Жук нервничает.
+Тайный союз|R+S+|{A} молча договаривается со всеми сразу.|Союз у вас один и громкий.
+Финал|W+B+|{A} делит приз на всех. Режиссёр опять плачет.|Приз уходит съёмочной группе. По ошибке.`,"Вас зовут на второй сезон и просят быть злее.|Дошли до середины. Стали мемом.|Вылетели всей командой в первом выпуске. Рекорд шоу."],
+ ["space","Летим на Марс",{calm:3,plan:3,space:2,loyal:2,ideas:1},`
+Старт|C-|{A} уточняет, проверил ли кто-нибудь люк.|Перед стартом все спят.
+Месяц 1|O+|{A} подписывает тюбики с едой.|Борщ плавает по кораблю. Никто не признаётся.
+Месяц 3|S+|{A} занимает дальний отсек и счастье.|Дальний отсек пустует. Все сидят в одном.
+Месяц 5|H+|{A} пугает экипаж стуком снаружи. {B} не разговаривает два дня.|Шуток нет. Есть отчёты.|C-
+Посадка|R+C+|{A} сажает корабль вручную и спрашивает, кто голодный.|Автопилот справляется. Вы аплодируете автопилоту.
+Марс|I+F+|{A} молча смотрит на закат. Он тут синий.|Первые слова на Марсе: «Тут связь ловит?»`,"Колонию назвали в вашу честь. Криво, но от души.|Долетели. Один тапок остался на орбите.|Вернулись за зарядкой. С полпути."],
+ ["marathon","Бежим марафон",{want:3,tempo:3,care:1,light:2,start:1},`
+Регистрация|A+|{A} записывает всех на полную дистанцию. Не спросив.|Записались на пять километров. Округлили.
+Старт|T+|{A} исчезает за горизонтом на первой минуте.|Стартуете последними. Осознанно.
+Км 5|H+|{A} машет болельщикам, как королева. {B} делает вид, что бежит отдельно.|Бежите молча и сопите.|S+
+Км 10|T-|{A} переходит на шаг и собирает цветы.|Темп держите. Сами в шоке.
+Км 20|W+F+|{A} останавливается, чтобы завязать чужой шнурок.|Каждый борется со своей ногой.
+Финиш|B+|{A} ждёт последнего у ленты. Лента уже свёрнута.|Медали надеваете прямо в метро.`,"Добежали все. Один даже дважды.|Добежали до кафе на двенадцатом километре. Хорошее кафе.|Забег выиграла бабушка с палками. Вы ей хлопали."],
+ ["tv","Снимаем своё кино",{ideas:3,lead:2,plan:2,warm:1,laugh:2},`
+Сценарий|I+|{A} пишет про любовь пылесоса и луны.|Сценарий: два человека идут и разговаривают.
+Кастинг|S-A+|{A} берёт себе главную роль. И вторую.|Никто не хочет в кадр. Снимаете дерево.
+Дубль 1|H+|{A} смеётся на слове «трагедия». Дубль двенадцать.|С первого дубля. Подозрительно.
+Дубль 20|A+W-|{A} кричит «не верю!». {B} не верит, что это всерьёз.|Режиссёра нет, все договариваются жестами.|W-
+Монтаж|O+R+|{A} не спит две ночи, и всё наконец складывается.|Монтаж делает чей-то племянник.
+Премьера|F+|{A} плачет на титрах. Там есть имя.|Премьера на кухне. Попкорн лучше фильма.`,"Приз зрительских симпатий. Зрителей было девять.|Критики назвали фильм «смелым». Спасибо им.|Файл не сохранился. Возможно, к лучшему."],
+ ["museum","Ночь в музее",{calm:2,ideas:2,space:2,laugh:2,care:1},`
+23:00|T-I+|{A} застывает у картины. Уже сорок минут.|Все залы пройдены за десять минут.
+00:10|C-|{A} уверяет, что рыцарь моргнул.|Свет гаснет. Никто не замечает.
+01:00|H+|{A} встаёт на постамент. Туристы фотографируют.|Говорите шёпотом. Даже кашляете шёпотом.
+02:00|R+|{A} поправляет экскурсовода. {B} делает вид, что вы не знакомы.|Экскурсовод засыпает раньше вас.|W+
+03:00|S-|{A} дружит с охранником. Вам открывают закрытый зал.|Закрытый зал закрыт.
+05:00|F+M-|{A} тихо говорит: «Они все когда-то жили». Все молчат.|Рассвет встречаете в сувенирном.`,"Вас пустят ещё. Охранник попросил.|Культурно. Местами даже слишком.|Ваза была копией. Вам так сказали, чтобы вы не плакали."],
+ ["repair","Делаем ремонт",{order:3,plan:2,calm:2,want:2,warm:1},`
+Обои|I+|{A} выбирает фламинго. На все четыре стены.|Белые стены. Чуть белее, ещё белее.
+Смета|R+|{A} округляет смету вверх и оказывается слишком добрым.|Смета называется «посмотрим».
+День 3|T+O-|{A} ломает стену. Не ту.|Стены целы. Работа, кажется, не началась.
+День 9|W-|{A} видит, что криво, и говорит. {B} кладёт шпатель и уходит гулять.|Криво видят все. Молчат тоже все.|F+
+День 20|O+A+|{A} доклеивает последний угол в час ночи.|Последний угол закрывает шкаф.
+Гости|H+|{A} водит экскурсию по пятнам.|Гости спрашивают, когда начнёте ремонт.`,"Красиво. Соседи просят телефон мастера.|Жить можно. В одной комнате даже хорошо.|Вы переехали. Так было проще."],
+ ["auction","Гаражная распродажа",{start:2,warm:1,laugh:2,lead:1,plan:2,light:1},`
+07:00|O+T+|{A} расставляет всё по цене и цвету.|Столы собираете, когда уже пришли люди.
+09:00|B+M-|{A} не отдаёт старую лампу. «С ней столько связано».|Продаётся всё. Даже стул, на котором сидят.
+10:00|S-W+|{A} продаёт утюг вместе с историей утюга.|Покупатели берут молча и быстро.
+11:00|R-|{A} покупает вещи с соседнего стола.|Денег стало больше. Так и задумано.
+12:00|R+W-|{A} торгуется до последнего рубля. {B} тайком отдаёт даром.|Цену снижаете, не дождавшись вопроса.|W+
+14:00|H+|{A} устраивает аукцион на пустую коробку. Коробку берут.|Остатки уносите домой.`,"Заработали на ужин и продали пылесос дважды.|Вышли в ноль. Зато без хлама.|Домой привезли больше, чем увезли."],
+ ["snow","Застряли в снегу",{care:3,calm:3,warm:2,laugh:2,loyal:1},`
+18:00|C+|{A} глушит мотор и достаёт термос.|Термоса нет. Есть одна мятная конфета.
+19:00|T+|{A} выходит толкать. Машина не согласна.|Ждёте. Снег тоже ждёт.
+20:00|C-|{A} пишет всем родным прощальное. Связь пропадает на слове «люблю».|Никто не волнуется. Это волнует.
+21:00|H+I+|{A} придумывает игру в «я вижу». Видно только белое. {B} выигрывает.|Радио ловит одну станцию. Там про удобрения.|R+
+23:00|W+F+|{A} отдаёт свою шапку и говорит, что жарко.|Греетесь спорами.
+01:00|S-|{A} уговаривает тракториста. Тракторист теперь ваш друг.|Трактор приезжает сам. Чудо.`,"Каждую зиму вы теперь вспоминаете это с улыбкой.|Ноги холодные, разговоры тёплые.|Договорились ездить только летом. И на поезде."],
+ ["exam","Готовимся к экзамену",{want:3,plan:3,order:2,calm:1,laugh:1},`
+За месяц|O+A+|{A} делает карточки. Трёх цветов.|Месяц? Ещё целая вечность.
+За неделю|R-H+|{A} предлагает выучить только чётные билеты.|Учите всё подряд. По алфавиту.
+Ночь|C-|{A} уже ничего не помнит. Даже фамилию. {B} пересказывает всё с начала.|Ночью спите. Дерзко.|R+
+Утро|T-O-|{A} приходит к концу и без ручки.|Все на месте. Ручек больше, чем людей.
+Билет|I+|{A} не знает ответа, но рассказывает так, что записывает даже комиссия.|Отвечаете по учебнику. Учебник гордится.
+После|W+B+|{A} ждёт остальных у двери с пирожками.|Расходитесь спать до конца лета.`,"Сдали все. Преподаватель просит ваши карточки.|Сдали. Как именно, лучше не вспоминать.|Увидимся на пересдаче. Место встречи то же."]
+].forEach(([id,n,w,t,e])=>SCENES.push({id,n,w,...story6(t,e)}));
+{const r=SCENES.find(s=>s.id==="repair").b[1];r[2]="{A} округляет смету вверх. И всё равно мало.";const m=SCENES.find(s=>s.id==="marathon").b[2];m[2]="{A} машет болельщикам, как на параде. {B} делает вид, что бежит отдельно."}
+// у старых историй другой финал и совет от случая к случаю
+const endS=lines(`
+Повторить хочется уже завтра.|Об этом дне будут легенды. Часть из них правда.|Кто-то уже создал чат с названием «Ещё раз».
+Бывало и лучше, но рассказать есть что.|Никто не уснул. И то хорошо.|Повторите. Когда отдохнёте друг от друга.
+Договорились никому не рассказывать. Рассказали все.|Лет через пять станет смешно.|Дружба пережила и это. Чудом.
+`);
+const endOf=(r,key)=>{const i=r.p>=65?0:r.p>=38?1:2;return vr([r.S.e[i],r.S.e[i],...endS[i]],key)};
+
+// ещё сорок восемь карточек «кто из вас»
+WHO.push(...lines(`
+S-T+|Кто заговорит с кассиром о жизни|S+|Кто выберет кассу без кассира
+I+R-|Кто поверит, что в доме живёт призрак|R+C+|Кто пойдёт проверить и починит трубу
+O-H+|Кто придёт в разной обуви|O+W-|Кто заметит это первым и скажет вслух
+B+C-|Кто проводит до двери и попросит написать|B-C+|Кто забудет написать, что всё в порядке
+A+T+|Кто выйдет на пробежку в дождь|A-T-|Кто смотрит на это из окна с какао
+F+W+|Кому незнакомцы рассказывают свою жизнь|F-W-|Кто на это скажет «ну бывает»
+H+C-|Кто хохочет на американских горках от ужаса|C+S+|Кто едет с лицом бухгалтера
+M+R-|Кто купит лотерейный билет и уже тратит выигрыш|M-R+|Кто объяснит, какие там шансы
+O+A+|Кто читает инструкцию к чайнику|T+R-|Кто уже включает и нюхает дым
+I+O-|Кто забудет, зачем зашёл в комнату|O+F+|Кто подскажет зачем
+W-H+|Кто дразнит официанта|W+S-|Кто потом извиняется и оставляет чаевые
+A+B-|Кто уедет за мечтой с одним чемоданом|B+M-|Кто будет хранить твою кружку
+S-A+|Кто станет ведущим на любой вечеринке|S+H+|Кто комментирует её шёпотом
+T-R+|Кто выбирает арбуз двадцать минут|T+M+|Кто уже ест его прямо на рынке
+C-O+|Кто возит с собой аптечку|C+O-|Кто лечит всё подорожником
+F+I+|Кто плачет от красивой музыки|H+F-|Кто в этот момент подпевает не туда
+B+S-|Кто устроит встречу одноклассников|B-S+|Кто случайно окажется в этот день в другом городе
+R-H+|Кто нажмёт на красную кнопку ради шутки|R+W+|Кто уже отсоединил провод
+A-M+|Кому хорошо в гамаке|A+C-|Кто и в гамаке отвечает на письма
+W+T-|Кто ждёт, пока все доедят|W-T+|Кто просит счёт, пока ты жуёшь
+I-O+|Кто заказывает одно и то же десять лет|I+T+|Кто берёт блюдо, название которого нельзя прочесть
+M-S+|Кто слушает дождь и не хочет разговаривать|M+S-|Кто зовёт всех прыгать по лужам
+R+S-|Кто выторгует скидку на бесплатное|W+R-|Кто заплатит дважды, потому что неудобно
+O-B+|Кто потеряет подарок, который ты сделаешь|F+O+|Кто сохранит даже ленточку от него
+H+M-|Кто шутит про конец света|C-M-|Кто закупает на него гречку
+T+W-|Кто сигналит в пробке|T-C+|Кто в это время подпевает радио
+A+I+|Кто построит ракету в гараже|R+I-|Кто спросит про разрешение на гараж
+S+F+|Кто знает о твоей влюблённости раньше тебя|S-F-|Кто спросит о ней при всех
+C+A-|Кто проспит метеорит|T+C-|Кто первым заснимет его и убежит
+B+R+|У кого есть твои запасные ключи|O-W+|Кто потеряет их и приедет сидеть с тобой под дверью
+H+W+|Кто рассмешит плачущего ребёнка|F+C-|Кто заплачет вместе с ним
+I+S-|Кто рассказывает сон за завтраком всем|I-W-|Кто скажет «это просто сон»
+A+R-|Кто поспорит на то, чего не умеет|A-R+|Кто заранее ставит против
+O+M+|Кто поливает цветы и разговаривает с ними|O-A-|У кого выживает только кактус
+B-T+|Кто живёт на чемоданах|B+T-|Кто живёт в одном доме с рождения и рад
+W-R+|Кому страшно показывать свой дизайн|W+M+|Кто похвалит даже черновик черновика
+F-T+|Кто уйдёт, не заметив, что все плачут|F+T-|Кто останется мыть посуду и слушать
+H-O+|Кто не смеётся на стендапе|H+S-|Кого комик вытащит на сцену
+S+I+|У кого есть тайный блог|S-O-|Кто случайно отправит его в общий чат
+C-W+|Кто извинится перед столом, ударившись|C+W-|Кто поругается со столом и победит
+M+B+|Кто хранит билеты из кино|M-B-|Кто выбрасывает даже фотографии
+A+W+|Кто запишет всех на благотворительный забег|A-H+|Кто будет болеть с мегафоном
+R-C-|Кто гуглит «можно ли есть зелёный хлеб»|R+T-|Кто просто не ест зелёный хлеб
+O+H+|Кто шутит по расписанию|I+H+|Кто смешит, не понимая чем
+`).map(([a,q,b,p])=>[[a,q],[b,p]]));
+
+// ещё цифры: компании достаётся десять из двадцати четырёх
+const NUMS=ms=>{
+  const n=ms.length,A=k=>mean(ms.map(m=>sc(m,k))),T=k=>Math.max(...ms.map(m=>sc(m,k))),D=i=>sdev(ms.map(m=>m.z[i])),r=(v,a,b)=>Math.round(lim(v,a,b)),q=(v,a,b,c,t)=>[v.toLocaleString("ru-RU"),plural(v,a,b,c)+" "+t];
+  return[
+   q(r(n*.7+A("O-")*2+1,0,15),"зарядка","зарядки","зарядок","останется в чужих квартирах за год"),
+   q(r(3+A("I+")*4+n*.5,1,20),"идея","идеи","идей","для совместного бизнеса умрёт до утра"),
+   [r(50+A("O+")*20-D(0)*12,3,97)+"%","вероятность, что все придут в один день"],
+   q(r(6+D(3)*7+A("W-")*5+n,1,40),"минута","минуты","минут","вы проспорите из-за музыки в машине"),
+   q(r(2+T("R-T+")*4+n*.4,0,18),"покупка","покупки","покупок","на троих, о которых все пожалеют").map((x,i)=>i?x.replace(" на троих,"," вскладчину,"):x),
+   q(r(1+A("F+")*3+A("M-")*2+n*.3,0,14),"раз","раза","раз","кто-то заплачет на мультике. В этом году"),
+   [r(45+A("C+")*22,4,98)+"%","шанс доехать до аэропорта без паники"],
+   q(r(20+A("S-")*14+A("H+")*8+n*3,3,99),"фото","фото","фото","за вечер, и одно из них удачное"),
+   q(r(A("T-")*25+D(0)*18+20,2,95),"минута","минуты","минут","между первым «выходим» и дверью"),
+   q(r(2+T("H+I+")*4+n*.3,1,15),"прозвище","прозвища","прозвищ","появится у вас к лету"),
+   [r(38+A("B+")*22+A("O+")*8,3,97)+"%","вероятность, что чат будет жив через десять лет"],
+   q(r(4+A("A-")*3+A("M+")*2+n*.5,1,16),"порция","порции","порций","мороженого уйдёт за одну прогулку"),
+   q(r(1+A("W-")*3+D(1)*3,0,12),"раз","раза","раз","за год кто-то выйдет из чата. И вернётся"),
+   q(r(30+A("I+")*20+A("S+")*8,5,99),"минута","минуты","минут","может длиться разговор об инопланетянах")];
+};
+
+// утренние вопросы: ещё сто шестьдесят
+DAILY.push(...lines(`
+S-R-|Кто расскажет спойлер и не заметит
+O+C+|Кто соберёт кубик Рубика и не похвастается
+T+H+|Кто залезет на дерево в парадной одежде
+F+B+|Кто хранит твой секрет с прошлого года
+A+I+|Кто напишет книгу раньше остальных
+W-S+|Кто закатывает глаза молча, но громко
+M+S-|Кто заговорит в лифте о погоде и всех развеселит
+R-I+|Кто купит карту сокровищ
+C-S-|Кто звонит, когда можно написать
+O-W+|Кто опоздает, но с пирожками
+B+R+|Кому ты оставишь ключи и кота
+H+F-|Кто смеётся над твоей бедой раньше, чем посочувствует
+A-C+|Кто не встанет с дивана даже при пожарной тревоге
+T-I+|Кто полчаса смотрит на стену и думает о рыбах
+W+S-|Кто познакомит тебя со своей мамой через час
+A+O-|Кто хочет всё сразу и ничего не успевает
+R+M-|Кто читает прогноз погоды как приговор
+F+S-|Кто узнаёт все сплетни первым
+I+C-|Кто придумал себе болезнь, которой нет
+B-W-|Кто удалит тебя из друзей за опечатку
+T+O+|Кто соберёт чемодан за семь минут
+M-H+|Кто пошутит на собственных похоронах
+S+A-|Кто мечтает, чтобы всё отменили
+R+H+|Кто выигрывает в споре с помощью мема
+O+W+|Кто принесёт запасные носки для всех
+C+I+|Кто первым поздоровается с инопланетянином
+W-O-|Кто не вернёт книгу и ещё поругает её
+A+F-|Кто не заметит, что все устали
+B+T+|Кто сорвётся в другой город на твой день рождения
+H+R-|Кто поспорит на бритую голову
+M+C+|Кто спит в самолёте при турбулентности
+F+R-|Кто влюбится в отпуске
+I+W-|Кто критикует собственный сон
+O-S-|Кто потеряет телефон, пока по нему говорит
+T-W+|Кто ждёт тебя под дождём и не жалуется
+S+R+|Кто знает ответ, но промолчит
+C-H+|Кто визжит громче всех в комнате страха
+A+W+|Кто станет президентом и всех простит
+B-I+|Кто исчезнет на год и вернётся с бородой и мудростью
+R-O-|Кто заплатит чужой картой по ошибке
+F-O+|Кто ответит на признание в любви «спасибо, принято»
+M-W+|Кто скажет «всё нормально» с таким лицом
+H+T-|Кто смеётся над шуткой через пять минут
+S-O+|Кто устроит вечеринку со списком гостей и бейджами
+A-W+|Кто отдаст тебе последнюю котлету
+I-C+|Кто скажет «это просто кошка», когда в темноте горят глаза
+T+B-|Кто сменит номер и забудет сказать
+O+F-|Кто исправит ошибку в твоём любовном письме
+R+B-|Кто уйдёт из компании, если найдёт выгоднее
+C+S-|Кто выступит перед стадионом без подготовки
+W+C+|Кого слушаются собаки и дети
+H+B+|Кто через двадцать лет расскажет про тебя тот самый случай
+F+A+|Кто работает со слезами на глазах, но в срок
+M+O-|Кто забыл всё дома и рад прогулке обратно
+S+T-|Кто живёт в режиме «не беспокоить»
+I+F-|Кто расскажет о космосе, пока у тебя горит дом
+B+W-|Кто ругает тебя, но другим не разрешает
+A+C+|Кто полезет на Эверест после обеда
+R-S+|Кто тайно играет в лотерею
+T-M+|Кто просыпается к обеду и поёт
+O+I-|Кто ест одно и то же по понедельникам
+C-R-|Кто паникует и жмёт на всё подряд
+W-F+|Кто знает, куда уколоть, и всё-таки колет
+S-M+|Кто поёт песню на весь автобус
+H-R+|Кто объяснит, почему шутка не работает
+A-O+|Кто раскладывает подушки и больше ничего не хочет
+B+I+|Кто придумал вам общий герб
+T+F-|Кто перебьёт на самом важном месте
+M-O+|Кто заранее выбрал музыку на похороны
+F+M+|Кто плачет от счастья чаще, чем от горя
+R+T+|Кто найдёт выход из лабиринта за минуту
+I+O+|Кто нарисует план побега с картинками
+H+W-|Кто придумает кличку твоему бывшему
+C+B-|Кто расстанется по телефону, жуя яблоко
+S+W-|Кто выключит свет и сделает вид, что спит
+A+S-|Кто продаст снег зимой
+O-F+|Кто забыл поздравить и мучается третий день
+W+I+|Кто вяжет шапку для твоего кактуса
+T+R+|Кто успеет на поезд, который уже тронулся
+B-M+|Кто уехал без прощания, но прислал открытку
+M-I+|Кто пишет завещание в стихах
+S-C+|Кто поёт в караоке мимо нот и доволен
+R-W+|Кто отдаст деньги первому, кто грустно посмотрит
+F-H+|Кто пошутит про твою стрижку до того, как увидит слёзы
+O+H-|Кто не смеётся, а отмечает «смешно» галочкой
+A-R-|Кто надеется, что само рассосётся
+C-I+|Кто слышит шаги на чердаке, хотя чердака нет
+W+A-|Кто уступит и место, и мечту
+T+S+|Кто уйдёт гулять ночью и вернётся утром
+B+H-|Кто серьёзно спросит, друзья ли вы
+I-S-|Кто пересказывает новости всем подряд
+M+R+|Кто верит в лучшее, но зонт берёт
+O-C-|Кто теряет билет и находит его в зубах
+H+O+|Кто прячет подарки с картой и подсказками
+F+T+|Кто бросится мирить дерущихся голубей
+A+B+|Кто потащит тебя к успеху за шкирку
+S+M+|Кто счастлив в пустом кинотеатре
+W-I-|Кто назовёт современное искусство мазнёй
+R-F+|Кто верит гороскопу больше, чем врачу
+C+O-|Кто сидит на горящем стуле и говорит «тепло»
+T-B+|Кто ответит на твоё письмо через год, зато длинно
+I+M+|Кто устроит праздник в честь вторника
+M-A+|Кто выиграет и скажет «могло быть лучше»
+S-W-|Кто скажет тост, после которого тишина
+O+B-|Кто вернёт тебе вещи в подписанном пакете
+H+A+|Кто победит и сделает смешной танец
+F+O-|Кто плачет над потерянной варежкой
+B+C+|Кто дождётся тебя у больницы с супом
+R+I-|Кто разгадает фокус и испортит праздник
+W+H-|Кто не понял шутку, но улыбнулся из вежливости
+A-S-|Кто болтает, пока другие работают
+T+A-|Кто бегает по кругу, лишь бы не начинать дело
+C-A+|Кто боится высоты, но лезет
+I-B+|Кто носит один свитер со школы
+M+W-|Кто весело говорит тебе гадости
+O-M-|Кто смотрит на гору посуды и видит смысл бытия
+S+O+|Кто раскладывает книги по цвету и никому не показывает
+F-C+|Кто во время землетрясения спросит, будешь ли ты доедать
+H+S+|Кто смеётся в пустой комнате
+R-M+|Кто поедет автостопом с одной шоколадкой
+B-F-|Кто забудет твоё имя на твоей свадьбе
+W+T+|Кто прибежит раньше, чем ты закончишь фразу «мне нужна по…»
+A+H-|Кто воспринимает шашки как войну
+I+B+|Кто построит вам дом на дереве, но для взрослых
+C+R-|Кто прыгнет с тарзанки, не спросив про верёвку
+T-F+|Кто долго молчит, а потом говорит самое важное
+O+S-|Кто назначит время, место и дресс-код для пикника
+M-T+|Кто бежит от грустных мыслей буквально
+S-B-|Кто дружит со всеми и ни с кем
+H-W+|Кто гладит по голове, когда ты шутишь
+R+F+|Кто знает, почему ты злишься, лучше тебя
+F-I+|Кто забыл о свидании, потому что строил модель вселенной
+W-B+|Кто скажет твоему начальнику всё, что думает
+A-I+|Кто придумает машину, чтобы не вставать
+C-W-|Кто ругается, когда страшно
+B+O-|Кто помнит о тебе всегда, а о встрече никогда
+T+I-|Кто бежит быстро, но по тому же маршруту
+M+F-|Кто не знает, что на него уже месяц обижаются
+O+T-|Кто аккуратно и очень медленно режет торт
+S+C+|Кто спокойно ужинает в ресторане в одиночку с видом победителя
+H+C+|Кто споткнулся на сцене и поклонился
+R-A+|Кто ставит будильник на пять, потому что начинает новую жизнь
+I+R+|Кто изобретёт что-то полезное из вилки
+F+W-|Кто обижается первым и язвит вторым
+W+M-|Кто утешает всех, а о своей грусти молчит
+A+T-|Кто строит империю, не вставая с кровати
+B-O-|У кого велосипед живёт своей жизнью
+C+M-|Кто говорит «всё плохо» совершенно спокойно
+S-T-|Кто сидит в гостях до утра и не замечает намёков
+M+I-|Кому для счастья хватает картошки
+T+W-|Кто закончит за тебя предложение, и неправильно
+O-R+|Кто гений, но в тапках на разные ноги
+H-S+|Кто приходит на вечеринку почитать
+I-W+|Кто дарит полезное, то есть опять полотенце
+`).map(x=>[x[0],x[1]]));
+const seenQ=new Set();for(let i=DAILY.length-1;i>=0;i--){if(seenQ.has(DAILY[i][1]))DAILY.splice(i,1);else seenQ.add(DAILY[i][1])}
+
+// погода, ссоры, герои и задания
+SKY.push(...lines(`
+Осадки в виде мемов|Телефон лучше держать под рукой. И не за едой.
+Дружеский циклон|Сегодня всех тянет друг к другу. Не сопротивляйтесь.
+Радуга после вчерашнего|Кто поругался, сегодня легко помирится.
+Туман с просветами|К обеду выяснится, что именно вы вчера решили.
+Жара в комментариях|Одно слово может раздуть спор на весь день. Выберите доброе.
+Ветер перемен|Кто-то предложит новое. Не говорите «нет» сразу.
+Моросит лень|Делайте половину. Вторая половина подождёт.
+Солнце сквозь зевоту|Утро тяжёлое, вечер отличный. Доживите.
+Давление растёт|Все немного на взводе. Поешьте и проветрите комнату.
+Ясная голова|Хороший день для решений, которые вы откладывали.
+Метель из дел|Просите о помощи первым. Тогда помогут и второму.
+Парад планет|Совпадает всё: время, место и настроение. Почти подозрительно.
+Гололёд|Осторожнее с шутками про чужую внешность.
+Оттепель|Тот, кто молчал, сегодня напишет.
+Бархатный вечер|Зовите гостей. Даже если дома не убрано.
+Гроза в стакане|Много шума из ерунды. К вечеру все будут смеяться.
+Лунный ветер|Хочется уехать. Хотя бы на другую остановку.
+Морозный юмор|Шутки сегодня понимают не все. Поясняйте смайликом.
+Приливная волна|Разом навалится всё. И так же разом схлынет.
+Полный штиль|Никто не пишет первым. Напишите вы.
+Искры на проводах|Удачные идеи приходят в дороге. Записывайте.
+Тёплый фронт|Кто-то давно хочет сказать вам хорошее. Дайте повод.
+Пыльная буря в шкафу|День, чтобы вернуть чужие вещи. Они знают, что они у вас.
+Затмение на полчаса|Кто-то пропадёт со связи. Ничего страшного, вернётся с едой.
+Облачно, возможны объятия|Без предупреждения. Уклоняться бесполезно.
+Дождь из совпадений|Вы подумаете об одном и том же. Проверьте вслух.
+Сухо и смешно|День коротких ответов и длинного смеха.
+Кометный хвост|Старая история вернётся. Встретьте её со смехом.
+`));
+Object.entries({0:`{A} купит билеты, пока {B} решает, хочет ли ехать.|{A} доедает десерт, {B} только открыл меню.|{B} скажет «давай завтра». {A} не знает такого слова.|{A} ходит кругами у двери. {B} выбирает носки.|{A} ответит за {B}. Это была ошибка.`,
+1:`{A} три раза извинится, {B} спросит, за что.|{B} пришлёт «ок». {A} прочитает это как разрыв отношений.|{A} хвалит, {B} ищет подвох.|{B} назовёт вещи своими именами. Одна из вещей принадлежит {A}.|{A} уступит и запомнит. {B} даже не поймёт, что был выбор.`,
+2:`{A} планирует общий отпуск. {B} узнаёт, что у него отпуск.|{B} уедет и не скажет. {A} узнает по фотографии.|{A} спросит «мы вообще друзья?». {B} в это время спит.|{A} считает часы без ответа. {B} считает овец.|{B} отменит встречу одной строчкой. {A} напишет в ответ двенадцать.`,
+4:`{B} уже нажимает «купить», {A} ещё читает отзывы.|{A} скажет «я предупреждал». Это будет правдой и ошибкой.|{B} верит знакам, {A} верит чекам.|{A} предложит подумать. {B} уже всё чувствует.|{B} выберет дорогу по красоте. {A} будет молчать очень выразительно.`,
+5:`{B} включит громкую связь. {A} выключит телефон.|{A} отменит планы и расцветёт. {B} завянет.|{B} расскажет всем то, что {A} держит при себе.|{B} придёт «на минутку». {A} посмотрит на часы через час.|{A} скажет «мне надо побыть в тишине», {B} спросит почему. И ещё раз почему.`,
+6:`{B} поставит кружку без подставки. {A} услышит это из другой комнаты.|{A} пришлёт напоминание. {B} пришлёт сердечко и забудет.|{B} найдёт решение за минуту до срока. {A} постареет на год.|{A} переложит вещи {B} «как удобнее». Неудобно станет всем.|{B} возьмёт чужую зарядку. {A} знает её серийный номер.`,
+7:`{A} пародирует {B}. Похоже. В этом и беда.|{B} ждёт извинений, а приходит мем.|{A} подпишет {B} в телефоне так, что лучше не видеть.|{B} скажет «это не смешно». {A} засмеётся ещё громче.|{A} превратит жалобу {B} в номер. Зал в восторге, {B} нет.`,
+9:`{B} составит список всего, что может пойти не так. {A} добавит «метеорит» и уйдёт.|{A} потеряет документы и зевнёт. {B} поседеет.|{B} позвонит пять раз подряд. {A} увидит вечером.|{A} опоздает на рейс спокойно. {B} опоздает с криком.|{B} шепчет «мы все умрём». {A} уточняет, до ужина или после.`}).forEach(([k,t])=>RIFT[k].push(...t.split("|")));
+RIFT[2]=RIFT[2].map(x=>x.replace("{B} узнаёт, что у него отпуск","{B} узнаёт об отпуске из общего чата"));RIFT[4]=RIFT[4].map(x=>x.replace("{A} скажет «я предупреждал»","{A} скажет «а было предупреждение»"));RIFT[1]=RIFT[1].map(x=>x.replace("Одна из вещей принадлежит {A}.","{A} краснеет."));RIFT[0]=RIFT[0].map(x=>x.replace("{B} только открыл меню","{B} всё ещё читает меню").replace("{A} ответит за {B}. Это была ошибка.","{A} выберет за двоих. {B} хочет другое.")); RIFT[6]=RIFT[6].map(x=>x.replace("{A} переложит вещи {B} «как удобнее». Неудобно станет всем.","{A} наведёт порядок. {B} теперь ничего не найдёт.").replace("{B} поставит кружку без подставки. {A} услышит это из другой комнаты.","{B} ставит кружку без подставки. {A} слышит это из другой комнаты."));RIFT[7]=RIFT[7].map(x=>x.replace("{A} подпишет {B} в телефоне так, что лучше не видеть.","{A} придумает прозвище. {B} узнает о нём позже всех.").replace("{A} пародирует {B}. Похоже. В этом и беда.","{A} показывает пародию. {B} узнаёт себя. В этом и беда.").replace("{A} превратит жалобу {B} в номер. Зал в восторге, {B} нет.","{B} жалуется, {A} делает из этого номер. Зал в восторге, {B} нет."));
+CALM.push(..."Спросите «ты сейчас злишься или голодный человек?».|Напишите друг другу по одному смайлику. Без слов.|Поменяйтесь ролями на пять минут. Станет смешно.|Выйдите на улицу. Стены любят ссоры, а небо нет.|Кто прав, не важно. Важно, кто поставит чайник.|Уступите сегодня. Завтра уступят вам.|Перечитайте сообщение голосом мультяшной утки.|Дайте спору глупое название. Он сразу уменьшится.|Обнимитесь на три секунды. На четвёртой станет неловко, и вы засмеётесь.|Отложите до утра. Утром этого спора уже нет.|Спросите у третьего. Пусть теперь ссорятся с ним.|Скажите: «Мне важно, а не правильно».|Купите мороженое. С холодным ртом не покричишь.|Признайте, что оба немного переборщили.|Вспомните самый глупый общий день.|Сыграйте в камень, ножницы, бумагу. До трёх.".split("|"));
+CALM[8]="Спросите: «Это злость или голод?» Чаще голод.";
+HERO.push(...lines(`
+W+F+|{A} сегодня заметит то, о чём ты молчишь.
+R+O+|{A} сегодня найдёт пропажу. Даже ту, о которой забыли.
+H+M+|{A} сегодня рассмешит кого-то до икоты.
+S-|{A} сегодня знает новость, которую не знает никто.
+T+A+|{A} сегодня делает за час то, что другие за день.
+B+|{A} сегодня напишет «ну как вы там?» раньше всех.
+I+H+|{A} сегодня придумает фразу, которая войдёт в историю чата.
+C+B+|{A} сегодня стоит как скала. Прислоняйтесь.
+O+W+|{A} сегодня накормит кого-нибудь. Будьте рядом.
+M-|{A} сегодня скажет что-то грустное и очень точное.
+R-T+|{A} сегодня рискнёт, и это окупится.
+W-R+|{A} сегодня скажет «стоп». Послушайтесь.
+A+B+|{A} сегодня вытащит всех на себе.
+F+S+|{A} сегодня всё понимает без слов. Не отворачивайтесь.
+T-C+|{A} сегодня учит всех не спешить.
+H+C+|{A} сегодня смеётся в лицо понедельнику. Даже если не понедельник.
+S-W+|{A} сегодня познакомит вас с кем-то важным.
+I+F+|{A} сегодня видит знаки. Один из них настоящий.
+`));
+DARE.push(..."{A} и {B} весь день отвечают друг другу рифмой.|{A} хвалит {B} при всех. Долго. Не останавливаться.|{B} придумывает, на какой еде похож характер {A}.|{A} и {B} находят песню, которую ненавидят оба.|{A} рассказывает {B} свой самый глупый страх.|{B} присылает фото того, что лежит слева. {A} придумывает этому легенду.|{A} и {B} спорят, у кого детское фото смешнее. Судят остальные.|{A} выбирает, что {B} съест на ужин. Без вредительства.|{B} пишет {A} письмо из 2050 года.|{A} и {B} меняются одним рецептом. Готовить обязательно.|{A} загадывает предмет, {B} угадывает за десять вопросов.|{B} записывает голосом рекламу {A}. Как рекламу пылесоса.|{A} и {B} придумывают общее тайное рукопожатие.|{A} отвечает на любое сообщение от {B} словом «гениально». До ночи.|{B} и {A} вспоминают, кто кому должен. Долги прощаются.|{A} показывает последнюю фотографию в телефоне. {B} отвечает тем же.|{A} и {B} молча обмениваются тремя смайликами. Остальные гадают, о чём речь.|{B} советует фильм, {A} обязан посмотреть. Хотя бы начало.|{A} придумывает, кем {B} работает в параллельной вселенной.|{A} и {B} весь день на «вы».|{B} рисует портрет левой рукой. {A} угадывает, кто это.|{A} и {B} загадывают, что будет через год. Запишите и спрячьте.|{A} выучит одно слово на новом языке и научит {B}.|{A} пересказывает {B} любимый фильм в пяти словах.|{A} и {B} делают одно доброе дело для кого-то третьего. Тайно.|{B} сочиняет про {A} две строчки. Рифма не обязательна.|{A} и {B} находят десять минут на звонок. Без повода.|{A} показывает место, где думается лучше всего. {B} показывает своё.|{B} говорит, чему научила дружба с {A}. Серьёзно, хоть раз.|{A} и {B} ставят друг другу мелодию звонка.".replace("{A} выбирает, что {B} съест на ужин. Без вредительства.","{A} выбирает ужин, {B} его ест. Без вредительства.").replace("{B} придумывает, на какой еде похож характер {A}.","{B} решает, какая еда похожа на {A} по характеру.").split("|"));
+for(let i=DARE.length-1;i>=0;i--)DARE[i]=DARE[i].replace("{B} записывает голосом рекламу {A}. Как рекламу пылесоса.","{B} записывает рекламу. Товар называется «{A}».").replace("{B} говорит, чему научила дружба с {A}. Серьёзно, хоть раз.","{B} говорит, чему научила эта дружба. {A} слушает серьёзно.").replace("{A} отвечает на любое сообщение от {B} словом «гениально». До ночи.","{B} пишет что угодно, {A} отвечает только «гениально». До ночи.").replace("{A} обязан посмотреть","{A} смотрит").replace("{B} решает, какая еда похожа на {A} по характеру.","{B} решает, какой едой по характеру был бы человек по имени {A}.").replace("{B} сочиняет про {A} две строчки. Рифма не обязательна.","{B} сочиняет две строчки. Главный герой {A}.");
+
+// «кто сегодня»: ещё темы и причины
+TOPICS.push(
+ ["dj","Кто ставит музыку",1,"S-H+","{A} ставит музыку",["Соседи уже знают весь альбом.","Будет громко, и будет хорошо.","Одна песня прозвучит шесть раз."],["Тихий плейлист, который удивит всех.","Включит что-то странное. Вам понравится.","Спросит «нормально?» после каждой песни."]],
+ ["photo","Кто всех фотографирует",0,"I+F+","{A} всех фотографирует",["Кадр будет красивый. Но подождите, свет не тот.","Поймает момент, где вы настоящие."],["Палец в кадре, зато от души.","Одно фото. Кто моргнул, тот моргнул."]],
+ ["cook","Кто готовит",0,"W+O+","{A} готовит",["Накормит всех и ещё с собой даст.","Рецепт в голове, фартук на месте."],["Пельмени тоже блюдо.","Держите номер доставки наготове."]],
+ ["secret","Кто рассказывает секрет",0,"S-F+","{A} рассказывает секрет",["И так собирался вырваться наружу.","Начнёт с одного, закончит тремя."],["Секрет будет маленький. Но честный.","Долго подумает и выберет самый безопасный."]],
+ ["walk","Кто гуляет с собакой",0,"T+M+","{A} гуляет с собакой",["Непонятно, кто кого выгуливает.","Вернутся оба мокрые и счастливые."],["Собака будет ждать. Долго.","Двор, куст, домой. Рекорд скорости."]],
+ ["seat","Кто сидит впереди",1,"A+W-","{A} сидит впереди",["Это было решено ещё до жребия.","Музыка и окно теперь тоже под управлением."],["Честно предлагает поменяться. Не соглашайтесь.","Впереди тоже можно спать."]],
+ ["last","Кому последний кусок",1,"A-O-","{A} забирает последний кусок",["Кажется, половина уже надкушена.","Справедливость восторжествовала. И жуёт."],["Пополам? Нет, жребий есть жребий.","Съест и будет чувствовать вину минуты две."]],
+ ["plan","Кто планирует встречу",0,"O+R+","{A} планирует встречу",["Таблица придёт через десять минут.","Время, место и запасное место уже выбраны."],["Встреча будет. Когда-нибудь. Где-нибудь.","Напишет «ну что, когда?» и пропадёт."]],
+ ["joke","Кто рассказывает анекдот",0,"H+","{A} рассказывает анекдот",["Остановить уже не получится.","Смеяться начнут до конца."],["Перепутает финал, и так даже смешнее.","Анекдот будет про трёх программистов. Держитесь."]],
+ ["dare","Кто выполняет желание",0,"R-H+","{A} выполняет желание",["И уже подозрительно улыбается.","Соглашается, не дослушав. Ваш шанс."],["Попросит письменное описание.","Держите желание в рамках закона."]],
+ ["early","Кто уходит спать первым",0,"S+T-","{A} уходит спать первым",["Уже зевает третий раз.","Плед и тишина ждут."],["С кровати ещё час будет писать в чат.","Уйдёт под протесты. Свои."]]
+);
+const topS={dish:[["Губка уже выбрала любимчика.","«Я потом» закончилось прямо сейчас."],["Даже тарелки удивились.","Хоть кто-то сделает это нормально."]],pay:[["«Я угощаю» прозвучало само.","Чек не открывайте, просто верьте."],["Попросит разделить счёт по граммам.","Сдачу пересчитает дважды."]],film:[["Сюжет не поймёт никто, обсуждать будете неделю.","Три часа, чёрно-белый, гениальный."],["Проверенная классика. Все уснут довольными.","Выберет тот же, что в прошлый раз."]],food:[["Вопрос «а может» не принимается.","Вы уже идёте. Просто не заметили."],["Сорок минут на меню заложите сразу.","Выберет ближайшее. Гениально просто."]],shop:[["Принесёт чипсы вместо молока. Чипсы вкуснее.","Бегом. Без списка. С азартом."],["Позвонит из магазина четыре раза.","Обойдёт все полки. Познакомится с ценами."]],trash:[["Пакет смотрит с укором.","Сделать вид, что не видно, больше не выйдет."],["Вынесет и ещё пол протрёт.","Герой в тапках."]],call:[["Через минуту уже на «ты».","Выбьет бесплатный соус одним обаянием."],["Напишет в чат поддержки. Тоже считается.","Глубокий вдох. Гудки. Ещё вдох."]],drive:[["Ни одного лишнего слова в адрес других водителей.","Пробка? Время для подкаста."],["Все познакомятся с тормозами.","Дорога будет запоминающейся."]],sorry:[["И обнимет сверху.","Уже давно хотелось, просто не было повода."],["Глядя в окно и очень тихо.","«Извини, что ты так это понял». Старается."]],wake:[["Шторы нараспашку, кофе на столе.","Сопротивление бесполезно."],["Первым делом надо разбудить будильщика.","Напишет «доброе утро» в полдень."]],first:[["На старт, внимание, уже финиш.","Ждать тут не умеют."],["Спросит «а может, ты?». Нет, не может.","Сначала чай."]],wish:[["Приготовьте реквизит.","Скучно не будет, обещаю."],["Пожелает спать пораньше. Уважайте.","Возьмёт паузу до завтра. Имеет право."]]};
+topS.sorry[1][1]="«Ну ладно, перегиб был». Большая победа.";
+TOPICS.forEach(t=>{const x=topS[t[0]];if(x){t[5].push(...x[0]);t[6].push(...x[1])}});
+
+// двор: другие подписи и реплики
+const capS=lines(`
+Такси подано. {B} везёт, {A} командует.|{A} нашёл лучшее место во дворе. Оно на {B}.
+Круг почёта. {A} и {B} уже забыли, кто водит.|{B} убегает из принципа, {A} догоняет из любви к спорту.
+{A} рассказывает анекдот. {B} начинает смеяться на середине.|{B} просит остановиться. {A} не умеет.
+{A} и {B} здороваются. Координация подвела.|Тайное рукопожатие {A} и {B}. Очень тайное, даже для них.
+{A} работает будильником. {B} против.|{B} видит седьмой сон. {A} пришёл как реклама.
+Операция «Испуг». {A} на позиции, {B} нюхает цветы.|{A} крадётся. {B} думает о вечном.
+{A} и {B} меряются характером. Рулетку никто не взял.|Спор века: {A} против {B}. Предмет спора утерян.
+{A} молчит рядом. {B} уже легче.|{B} сегодня не в духе. {A} приносит плечо.
+{A} пишет «выхожу». {B} знает, что это значит.|{B} ждёт. {A} ищет второй носок.
+{A} открывает сезон прыжков. Согласия никто не дал.|Чехарда! {A} разгоняется, остальные пригибаются.
+Живая пирамида. {A} держит, {B} машет крылом или чем есть.|{B} лезет выше всех. {A} делает вид, что не тяжело.
+Волна пошла. {B} узнает о ней позже.|Все синхронно. Кроме одного. Да, это {B}.
+`);
+capS[0][1]="{A} занимает лучшее место во дворе. {B} и есть это место.";capS[4][1]="{B} видит седьмой сон. {A} врывается, как реклама.";capS[3][1]="{A} и {B} исполняют тайное рукопожатие. Очень тайное, даже для них.";
+SKITS.forEach((s,i)=>{if(capS[i])s.cap=[s.cap,...capS[i]]});
+polesV(QUIP,`
+Подождите меня. Нет, правда, подождите.|Я на своей волне. Она медленная.|Ещё пять минуточек.
+Стоять скучно!|Кто последний, тот варёная тыква!|Я тут уже три круга намотал. И ещё три.
+У тебя лепесток на носу. Уже час.|Мне нравится. Это максимум.|Говорю прямо, стою криво.
+Обнимашки по записи и без.|Тебе не холодно?|Возьми мой пирожок.
+Мне бы дорогу подлиннее.|Привязываться? К чему, к фонарю?|Я тут проездом.
+Все на месте? Пересчитаю.|А помните, как мы сюда пришли?|Не расходитесь далеко.
+Победила подушка. Опять.|Мне и второго места много.|Цель на сегодня: полежать.
+Выше ворот прыгнуть? Легко.|Записывайте: это был рекорд.|Завтра будет ещё лучше.
+Думать буду потом.|А что будет, если лизнуть фонарь?|Так велела луна.
+Вероятность дождя тридцать процентов.|По моим расчётам, пора есть.|Сначала план, потом лапы.
+Поговори со мной! О чём угодно!|А давайте позовём ещё кого-нибудь!|Тихо? Сейчас исправим.
+Мне и на краю двора хорошо.|Тсс. Слышите? Вот именно.|Я не прячусь. Я отдыхаю.
+Кто-то взял мою лапу. А, это моя.|Порядок? Не слышали.|Где-то тут был план.
+Фонарь стоит криво. Терплю.|Лепестки я уже подмёл. Почти.|Шаг влево, и всё симметрично.
+Мне не щекотно.|Давайте по делу.|Это двор, а не цирк. К сожалению.
+Смотри, я умею падать!|Почему скелет не пошёл на вечеринку? Не с кем.|Ой, хвостом задело. Сам хвост виноват.
+Лепестки падают. Как и всё.|Люблю, когда темно и дождь.|Ничего. И это пройдёт.
+Солнце у меня внутри, я проверял. Нет, правда!|Пахнет пирожками и удачей.|Даже фонарь сегодня улыбается.
+А вдруг луна упадёт?|Вы закрыли ворота? А окна?|Мне кажется, на нас смотрит кот.
+Рухнет, тогда и подумаем.|Дышим. Просто дышим.|Паника отменяется, есть печенье.
+Камень как камень.|Луна это спутник, а не сыр.|Прыгнул, приземлился. Физика.
+За теми воротами дракон. Маленький.|Этот лепесток раньше был облаком.|Представьте, что мы в книге.
+Что? А, ничего не почувствовал.|Толкайте сильнее, мне нормально.|Кто обиделся? Когда?
+Ты моргнул грустно.|Здесь кто-то недавно мечтал.|Я чувствую тебя через экран.
+`);
+[[0,1,3,"Три круга готово. И ещё три."],[6,1,2,"Лепестки почти подметены. Почти."],[7,1,3,"Ой, хвост. Хвост виноват."],[8,1,1,"Солнце у меня внутри. Проверено."],[11,1,1,"Кажется, ты сейчас грустишь."],[10,0,3,"Прыжок, посадка. Физика."]].forEach(([i,j,k,t])=>{QUIP[i][j][k]=t});
+polesV(WISH,`
+Чтобы утро начиналось после обеда.|Чтобы дорога была длинной.
+Реактивный ранец!|Чтобы не было красных светофоров.
+Чтобы все перестали притворяться.|Одну честную газету.
+Чтобы никто не ел в одиночку.|Суп для всех.
+Крылья. Напрокат.|Билет в один конец и обратно.
+Чтобы мы так и сидели вместе.|Чтобы никто не уезжал.
+Гамак.|Пусть всё останется как есть.
+Кубок. Любой, но большой.|Чтобы получилось с первого раза.
+Удиви меня, звезда.|Чего хочет сердце. Оно знает.
+Запасное желание.|Чтобы сошлось до копейки.
+Чтобы двор был размером с город.|Микрофон!
+Дверь с табличкой «не сейчас».|Остров. Без соседей.
+Чтобы вещи сами возвращались.|Вторые ключи. И третьи.
+Чтобы всё стояло ровно.|Полку для полок.
+Чтобы поняли правильно.|Чтобы сбылось без сюрпризов.
+Чтобы люди чаще падали со смеху.|Ведро блёсток.
+Тихий дождь и окно.|Чтобы можно было грустить спокойно.
+Лето. Прямо сейчас.|Чтобы всем повезло разом.
+Чтобы крыша держалась.|Чтобы ничего не случилось. Вообще.
+Ну, пусть будет чай.|Мне хватит. Отдай кому-нибудь.
+Новый кран на кухню.|Удобные тапки.
+Город под водой. С метро.|Говорящего кота.
+Бутерброд.|Не знаю. Что тут обычно просят?
+Чтобы тебе стало легче.|Чтобы меня поняли без слов.
+`);
+// реплики сценок во дворе
+const SAYS={};lines(`
+Отсюда видно всё!|Вперёд, мой транспорт!|Тут даже ветер другой.
+Не поймаешь!|Догоняй, черепаха!|Я быстрее собственной тени!
+Перерыв.|Всё, ты победил, уйди.|Дышу. Не мешай.
+Заходит кот в интернет…|Идут как-то два облака…|Знаешь, почему фонарь грустный?
+Ещё раз!|Нет-нет, другой рукой!|Давай по счёту. Три!
+Я не сплю!|Кто здесь?!|Ещё одну серию. Сна.
+БУ!|ГАВ!|Налоговая!
+Очень смешно.|Я чуть не выпал из тела.|Месть будет. Нескоро, но будет.
+Одинаковые. Идём есть.|Мир. До завтра.|Спор перенесён на пятницу.
+Ладно. Ничья.|Хорошо, но я запомню.|Твоя правда. Сегодня.
+Спасибо.|Посиди ещё.|Уже легче.
+И где?|Я старею тут.|Пять минут, говоришь…
+Пробки! Во дворе!|Меня задержал голубь.|Я был близко! Мысленно!
+Ещё круг?|Кого я пропустил?|Мягкая посадка!
+Не дышите.|Отсюда видно мой дом.|Кто чихнёт, тот виноват.
+Две секунды. Рекорд!|Инженер среди нас есть?|Стояло же!
+А я с вами!|Подождите, начинаю!|Это был мой личный ритм.
+Мы сработаемся.|Где ты был раньше?|Так, теперь мы банда.
+Интересно с тобой.|Ты странный. Мне нравится.|Надо это обсудить.
+Ты всегда так?|Нам нужен переводчик.|Давай держать дистанцию. Метра три.
+Я лучше тут.|Я комментатор.|Спорт опасен для здоровья.
+Ой.|Это не я.|Так и задумано.
+Моё!|Кто первый, того и начинка!|Я только попробую. Всё.
+Делим на всех.|По кусочку каждому!|Руки помыли?
+А добавка будет?|Кому крошки?|Это была разминка?
+Это моя песня!|Громче!|Меня уже не остановить!
+Ко мне, у меня зонт!|Кто говорил, что дождя не будет?|Под зонт, быстро!
+Тёплая!|Плюх!|Это лучший душ в жизни!
+Это точно не ветер.|Оно дышит.|Скажите маме, что я любил пирожки.
+Это просто кот!|Он нас боится больше!|Хвост. Значит, кот.
+`).forEach(([a,...b])=>{SAYS[a]=[a,...b]});
+// без рода в прошедшем времени: сущность не мальчик и не девочка
+Object.assign(SAYS,{"Перерыв.":["Перерыв.","Всё, победа твоя, уйди.","Дышу. Не мешай."],"Очень смешно.":["Очень смешно.","Моя душа вышла и вернулась.","Месть будет. Нескоро, но будет."],"Пробки! Во дворе!":["Пробки! Во дворе!","Меня задержал голубь.","Уже минут сорок почти рядом!"],"Ещё круг?":["Ещё круг?","Никого не забыли?","Мягкая посадка!"],"Мы сработаемся.":["Мы сработаемся.","Где же тебя носило раньше?","Так, теперь мы банда."],"Интересно с тобой.":["Интересно с тобой.","Странно с тобой. Мне нравится.","Надо это обсудить."],"Это точно не ветер.":["Это точно не ветер.","Оно дышит.","Передайте маме: пирожки были вкусные."]});
+// похвала и беды в историях: ещё по три на каждую причину
+lines(`
+Раскачка займёт ровно ноль минут.|Мотор уже гудит, садитесь.|Кто-то крикнет «за мной!», и все пойдут.
+Собираетесь так, будто впереди вечность.|Все ждут знака. Знак тоже ждёт.|На «поехали» никто не решается.
+Есть список. Есть даже список того, что забыли.|Всё учтено, кроме чудес.|Заблудиться вам не дадут.
+Надежда на авось. Авось в отпуске.|Кто взял билеты? Тишина.|Каждый уверен, что всё взял другой.
+Пульс ровный, руки не дрожат.|Проблемы видят ваши лица и уходят.|Паника стучалась, ей не открыли.
+Волнение передаётся у вас по воздуху.|Все дышат часто и советуют разом.|Из искры сомнения мигом выйдет пожар.
+Подставят плечо раньше, чем споткнёшься.|Ссора закончится чаем.|Даже замечания тут звучат ласково.
+Шпильки летят во все стороны.|Нежность есть, но её прячут.|Кто-то обязательно скажет лишнее. И не одно.
+Животы заболят от смеха, а не от страха.|Неловкие паузы вымерли.|Любую беду вы разыграете по ролям.
+Лица как на паспорте.|Смешное случится, но его не заметят.|Вместо шуток факты.
+Солнце у вас с собой.|Нытьё тут не приживается.|Уныние заглянуло и передумало.
+Радость выдают по капле.|Хмуро. Местами ливень из вздохов.|«А смысл?» прозвучит до обеда.
+Один за всех, и бутерброды пополам.|Уйти одному тут никто не даст.|Держитесь друг за друга даже во сне.
+Компания тает, как мороженое.|«Я скоро» прозвучит раза три. Без возвращений.|Связь теряется раньше, чем сигнал.
+«А что, если» спасёт вас раза три.|Скучный путь вы даже не рассмотрите.|Идеи лезут быстрее, чем успеваете записать.
+Выберете то, что уже выбирали.|Свежая мысль заблудилась по дороге.|Инструкция закончилась, и вы замерли.
+Чужую усталость тут слышат по шагам.|Кто приуныл, тому первая порция.|Никто не останется один на один с бедой.
+«Ты чего молчишь?» спросят слишком поздно.|Намёков не поймёт никто.|Обиженный будет ждать вопроса до ночи.
+Шаг один на всех.|Устаёте и оживаете одновременно.|Спешить и тормозить тут не с кем.
+Авангард уже ужинает, хвост ещё в пути.|«Быстрее!» и «куда спешим?» звучат хором.|Растянулись на полкилометра.
+Когда хочется шума, его хотят все.|Уставшие от людей и жадные до них тут одинаковы.|Поговорить и помолчать успеете поровну.
+Одни только разошлись, другие уже засыпают.|Кому-то тесно, кому-то пусто.|Дверь то хлопает, то запирается.
+Вещи лежат там, где все и думали.|О бардаке вы договорились молча.|Полка общая, и мир общий.
+«Где моя ложка?» станет боевым кличем.|Один складывает, другой раскидывает. Вечный двигатель.|Из-за полотенца выйдет разговор на час.
+Глаза горят у всех, выключите лишний свет.|Сдаваться никто не планировал.|До конца дойдут даже уставшие.
+Азарт выдохнется на полпути.|Кто-то уже смотрит на диван.|«Может, ну его?» получит большинство голосов.
+Слово за одним, и всем от этого легче.|Решения принимаются без собраний.|Руль один, руки на нём одни.
+Голосование длится дольше самого дела.|Командиров больше, чем людей.|«Решай ты». «Нет, ты». И так час.
+`).forEach((v,i)=>{const k=Object.keys(NEED)[i>>1];NEED[k][1+i%2].push(...v)});
+// ——— тексты особых окон. По две строки на черту: левый полюс, правый полюс ———
+const both24=t=>lines(t);
+// правда о человеке: для «Два факта и враньё»
+const FACT=both24(`
+Ест обед дольше, чем его готовили|Отвечает «сейчас» и имеет в виду вечер|Никогда не бежит за автобусом
+Доедает, пока остальные выбирают|Выходит из дома за минуту до выхода|Перематывает голосовые на двойную скорость
+Говорит «нет» без объяснений|Скажет, если подарок не понравился|Не лайкает из вежливости
+Спрашивает, поели ли вы|Извиняется перед тем, кто наступил на ногу|Отдаёт последний кусок и говорит, что не хочется
+Может неделю не открывать чат и не заметить|Уезжает, никого не предупредив|Не хранит старые открытки
+Помнит, в чём вы были в день знакомства|Пишет «доехали?» каждому|Хранит билеты с первой общей поездки
+Не ставит будильник, если можно не ставить|Радуется отменённым делам|На вопрос о планах на жизнь отвечает «поужинать»
+Ставит цель даже на отпуск|Злится, проиграв в настолку|Читает о чужом успехе и открывает блокнот
+Покупает по обложке|Решает за секунду, объясняет никогда|Верит приметам, когда удобно
+Читает отзывы на губку для посуды|Знает цену всему в этой комнате|Сначала считает, потом мечтает
+Болтает с таксистом всю дорогу|Не умеет есть в одиночку|Звонит, хотя можно написать
+Радуется, когда гости ушли|Ходит в кино без компании и счастлив этим|Выключает звук в чате навсегда
+Ищет телефон с фонариком этого телефона|Хранит важное «где-то тут»|Открывает двадцать вкладок и теряется в них
+Складывает пакеты треугольниками|Приходит раньше и гуляет вокруг дома|Подписывает провода
+Не понимает мемов с первого раза|Отвечает на шутку всерьёз|Не любит розыгрыши
+Шутит в кабинете у зубного|Придумывает прозвища бытовой технике|Смеётся над своей шуткой заранее
+Слушает грустное в солнечный день|Не верит слову «отлично»|Любит дождь больше, чем отпуск на море
+Напевает в душе и не только|Находит плюсы в пробке|Желает доброго утра голубям
+Возвращается проверить дверь|Приезжает в аэропорт за четыре часа|Читает о симптомах ночью
+Засыпает за минуту где угодно|Не помнит, когда в последний раз паниковало сердце|Спокойно теряет багаж
+Не понимает, о чём думать в тишине|Рисует только стрелки и таблицы|Предпочитает инструкцию вдохновению
+Придумывает жизнь прохожим|Разговаривает с персонажами книг|Забывает, где заканчивается сон
+Не замечает, что на него дуются|Критику слушает как прогноз погоды|Не перечитывает свои сообщения
+Слышит обиду в слове «ок»|Плачет на рекламе корма для собак|Помнит случайную фразу десять лет
+`);
+Object.assign(FACT[11],{1:"Ходит в кино без компании, и это счастье"});FACT[22][0]="Не замечает чужих обид";FACT[19][1]="Не помнит, как выглядит паника";
+// через десять лет
+const FUT=both24(`
+Открывает кафе «Никуда не спешим». Заказ несут два часа, очередь на месяц вперёд.|Пишет книгу «Потом». Обещают дописать.|Выигрывает чемпионат мира по лежанию в гамаке. Финал длится неделю.
+Доставляет почту быстрее интернета.|Ставит рекорд: восемь стран за выходные. Ни одной не помнит.|Изобретает кнопку «пропустить понедельник».
+Ведёт шоу «Скажу как есть». Гости плачут, рейтинг растёт.|Становится критиком. Рестораны закрываются заранее.|Пишет самые честные открытки. «С днём рождения. Ты стареешь».
+Кормит полрайона и знает всех по имени.|Мирит две страны за одним ужином. Помог пирог.|Открывает службу «Обниму за вас».
+Живёт в доме на колёсах. Адрес неизвестен, открытки приходят.|Присылает раз в год фото. Каждый раз другой океан.|Исчезает и находится в титрах фильма.
+Собирает вас всех на одной улице. Дома уже куплены.|Хранит архив вашего чата. Двенадцать томов.|Открывает музей вашей компании. Вход по паролю.
+Отказывается от трёх высоких должностей ради рыбалки.|Живёт у озера и ничего не хочет. Учёные изучают.|Получает премию «Самый довольный человек года». За ней не приходит.
+Попадает на обложку журнала. В кадр влезает только половина наград.|Покупает стадион. Чтобы бегать по утрам.|Становится президентом. Небольшой, но гордой страны.
+Находит клад, свернув не туда.|Продаёт картину, на которую случайно сел кот. За миллион.|Угадывает номер в лотерею. Билет не куплен.
+Предсказывает кризис и заранее покупает гречку.|Выигрывает суд у парковочного автомата.|Составляет план на сто лет. Вы там на странице сорок.
+Ведёт утренний эфир для всей страны. Молчать так и не выходит.|Знает по имени каждого в аэропорту.|Устраивает праздник на стадион. Без повода.
+Покупает маяк и отвечает на письма раз в год.|Снимает фильм без единого слова. Полный зал.|Живёт в лесу. Белки в курсе всех новостей.
+Теряет собственный остров. Помнит только, что он с пальмой.|Случайно открывает новый вид жуков в своём рюкзаке.|Становится великим художником. Мастерская не найдена.
+Наводит порядок в целом министерстве. За вторник.|Выпускает самый красивый в мире ежедневник.|Раскладывает по полочкам теорию всего. Буквально.
+Ведёт программу «Серьёзный разговор». Министры готовятся неделю.|Получает награду за вклад в тишину.|Читает лекцию без единой шутки. Все смеются.
+Собирает залы. На бис выходит с историей про вас.|Озвучивает мультфильм. Играет чайник.|Шутит на вручении премии. Премию дают ещё раз.
+Пишет песню, под которую грустит весь мир.|Открывает кинотеатр для дождливых дней.|Становится поэтом. Стихи короткие и точные.
+Лечит настроение по видеосвязи. Запись на год вперёд.|Запускает фабрику хороших новостей.|Получает орден за улыбку. С улыбкой.
+Придумывает сигнализацию для всего на свете. Она спасает город.|Строит самый надёжный бункер. С библиотекой и вареньем.|Выпускает справочник «А вдруг». Бестселлер.
+Работает укротителем. Львы засыпают.|Ведёт самолёт сквозь бурю и спрашивает, кто будет чай.|Учит монахов спокойствию. Они записывают.
+Чинит то, что сломали три великих изобретателя.|Строит мост. Он просто стоит. Все счастливы.|Разоблачает семь чудес света. Одно оставляет.
+Придумывает планету. Туда уже продают билеты.|Снимает фильм, который никто не понял, но все пересматривают.|Патентует сон. С продолжением.
+Становится судьёй на самых громких дебатах. Ничего не принимает близко.|Читает плохие отзывы вслух. Под музыку.|Переживает интернет-скандал, не узнав о нём.
+Понимает язык собак. Собаки рады, коты против.|Пишет роман, в котором каждый узнаёт себя.|Угадывает мысли в прямом эфире. Ведущий краснеет.
+`);
+// почему уходит с острова
+const ISL=both24(`
+Построит плот. К следующему году.|Не успеет к раздаче кокосов ни разу.
+Обежит остров, врежется в спасателей.|Уплывёт раньше, чем плот достроят.
+Поругается с пальмой. Пальма победит.|Скажет правду про уху. Повара обидятся.
+Отдаст всем свою еду и свою шляпу.|Уступит место в лодке. Трижды.
+Уйдёт жить на другую сторону острова. Там лучше.|Помашет проходящему кораблю и уедет. Одним рюкзаком меньше.
+Поплывёт искать того, кто выбыл вчера.|Откажется голосовать против своих и выбудет вместо них.
+Не встанет на испытание. Песок тёплый.|Обменяет победу на гамак.
+Сорвёт спину, доказывая, что пальму можно унести.|Бросит вызов акуле. Акула согласится.
+Съест синюю ягоду, потому что она «хорошо смотрела».|Поменяет палатку на ракушку. Очень красивую.
+Посчитает шансы и уедет заранее.|Составит договор с крабом. Краб найдёт лазейку.
+Заговорит до сна всю съёмочную группу. Уедет с ней.|Не вынесет тишины на второй день.
+Спрячется так хорошо, что не найдут.|Попросит отдельный остров. Дадут.
+Потеряет палатку. Вместе с собой внутри.|Забудет, где лагерь. Найдёт отель.
+Не простит, что ракушки лежат не по размеру.|Напишет устав. Против проголосуют все.
+Не засмеётся над шуткой ведущего. Ведущий обидится.|Спросит, есть ли в этом смысл. Смысла не найдут.
+Разыграет крик «Акула!». Два раза смешно, на третий нет.|Нарядится попугаем. Попугаи заберут к себе.
+Увидит закат и решит, что лучше уже не будет.|Напишет на песке что-то такое, что все расплачутся.
+Поверит, что змея просто хочет дружить.|Поблагодарит всех и уйдёт счастливым шагом.
+Услышит шорох и окажется в другой стране.|Израсходует все сигнальные ракеты в первую ночь.
+Проспит собственное изгнание.|Не заметит, что остров уже пустой.
+Попросит инструкцию к кокосу.|Починит рацию, вызовет такси и уедет.
+Уйдёт за говорящей черепахой.|Построит замок из песка и откажется выходить.
+Пропустит намёк, что пора уходить. И прямую просьбу тоже.|Скажет «да ладно вам» человеку без сандалий.
+Обидится на волну. Волна вернётся ещё раз.|Не выдержит грустных глаз краба.
+`);
+ISL[17][1]="Поблагодарит всех и уйдёт, пританцовывая.";ISL[4][1]="Помашет проходящему кораблю и уедет не попрощавшись.";
+// ингредиенты рецепта: в родительном падеже
+const ING=both24(`
+неспешности|«сейчас приду»
+реактивного топлива|нетерпения
+колючей правды|острого перца
+домашнего тепла|сладкой заботы
+ветра в голове|свободы
+верности|крепкого клея
+спокойного «и так хорошо»|ленивого счастья
+амбиций|здорового азарта
+везения|чистого наития
+здравого смысла|холодного расчёта
+болтовни|шумного веселья
+уютной тишины|загадочности
+хаоса|потерянных ключей
+порядка|списков и стикеров
+серьёзности|вдумчивости
+смеха|глупых шуток
+красивой грусти|вечерних сумерек
+солнца|оптимизма
+тревоги|«а вдруг»
+невозмутимости|ледяного спокойствия
+твёрдой почвы|трезвого взгляда
+безумных идей|фантазии
+толстой брони|непробиваемости
+чуткости|тонких чувств
+`);
+const COOK=both24(`
+Томить на медленном огне. Не торопить, всё равно не выйдет.
+Жарить быстро. Кто отвернулся, тот не попробовал.
+Не подслащивать. Честный вкус многих удивит.
+Подавать тёплым. Остывать не умеет.
+Ингредиенты держать порознь, иначе разбегутся.
+Перемешать один раз. Обратно не разделить.
+Ничего не делать. Так даже вкуснее.
+Довести до кипения и поставить рекорд.
+Мерить на глаз. Чей глаз, решит жребий.
+Взвесить до грамма, потом ещё раз.
+Открыть крышку. Запах соберёт весь подъезд.
+Накрыть крышкой и не беспокоить.
+Рецепт потерян. Готовить по памяти, чужой.
+Соблюдать порядок. Блюдо проверит.
+Есть молча. Блюдо того заслуживает.
+Осторожно: смешинка попадает в рот с первой ложки.
+Подавать при свечах и под дождь.
+Поставить на солнце. Дальше само.
+Проверить духовку. Ещё раз. И ещё.
+Если горит, спокойно назвать это корочкой.
+Просто, сытно и без пены из шпината.
+Добавить то, чего в рецепте нет. И в мире тоже.
+Можно ронять. Не испортится.
+Обращаться нежно: блюдо всё чувствует.
+`);
+// фильм: жанр и названия по общей черте
+const FILM=both24(`
+Медленное кино~Пока чай остывал|Три часа и один шаг|Скоро начнём
+Погоня~Поехали, потом объясню|Быстрее навигатора|Две минуты до поезда
+Судебная драма~Скажу как есть|Без анестезии|Неудобная правда
+Семейное кино~Ты поел?|Суп на всех|Дом, где не запирают дверь
+Роуд-муви~Не теряйте нас|Свои дороги|Где-то там
+Сага о дружбе~Никто не выходит из чата|Свои|Мы ещё вернёмся
+Комедия положений~И так сойдёт|Гамак раздора|Диван: начало
+Спортивная драма~Выше, ещё выше|Второе место не предлагать|Кубок уборщицы
+Приключения~Не в тот поезд|Монетка решила|Карта вверх ногами
+Фильм об ограблении~План «Г»|Двенадцать таблиц|Всё посчитано
+Музыкальная комедия~Гости уже в лифте|Тише там!|Ещё один человечек
+Немое кино~Нас нет дома|Тсс|Комната для одного
+Фильм-катастрофа~Где мои ключи?|Последний дедлайн|Кто взял билеты
+Производственный роман~Ровно в девять|Папка на букву «П»|Дело о кривой полке
+Серьёзное кино~Поговорим|Без шуток|То, что важно
+Комедия~Это не смешно!|Опять мы|Смех в лифте
+Нуар~Дождь не кончится|Фонарь и двое|Понедельник навсегда
+Добрая сказка~Всё получится|Лето в кармане|Солнечная сторона
+Триллер~А вдруг?|Утюг|Кто дышит в трубку
+Боевик~Спокойно, это взрыв|Чай в эпицентре|Ноль паники
+Документальный фильм~Как всё работает|Гвоздь и доска|Без сказок
+Фантастика~Дверь в шкафу|Планета вторника|Дракон просит чаю
+Вестерн~Толстая кожа|Не обидно|Пыль и пельмени
+Мелодрама~Ты моргнул грустно|Точка в конце сообщения|Почти сказали
+`).map(l=>{const [g,t]=l[0].split("~");return{g,t:[t,...l.slice(1)]}});
+FILM[23].t[0]="Почему ты молчишь";
+// роль в фильме
+const CAST=both24(`
+мудрец, который доходит до финала к титрам|дедушка-черепаха|человек, которого все ждут
+водитель, которому нельзя доверять руль|гонец с плохими новостями|тот, кто открывает дверь ногой
+злодей с добрым сердцем|следователь, который не верит никому|повар, который кидается правдой
+человек, у которого всегда есть суп|доктор всех скорбей|хозяйка трактира
+загадочный странник|пассажир без билета|шпион на полставки
+верный оруженосец|хранитель старой фотографии|пёс, который ждёт у ворот
+философ в гамаке|турист, который всем доволен|случайный прохожий с тремя репликами
+капитан, который не отступает|тренер с голосом грома|наследник престола
+везучий новичок|цыганский барон наугад|герой, который нажимает не ту кнопку
+мозг операции|бухгалтер мафии|гений с картой
+ведущий свадьбы|болтливый сосед|человек, который знает человека
+смотритель маяка|голос за кадром|тень в углу
+профессор без ботинка|вор, который забыл мешок|причина всех бед
+начальник станции|дворецкий, который знает всё|архивариус
+судья|человек в сером пальто|единственный взрослый
+шут, который умнее короля|напарник главного героя|говорящий попугай
+поэт под дождём|пианист в пустом баре|человек с прошлым
+солнечный зайчик в роли солнечного зайчика|лучший друг, который доживает до конца|фея-стажёр
+свидетель, который слышал шорох|профессор по катастрофам|тот, кто говорит «не ходи туда»
+сапёр, который зевает|пилот сквозь бурю|человек, который ест во время взрыва
+мастер с чемоданом инструментов|свидетель, который видел всё как было|плотник
+изобретатель портала|сказочник|ребёнок, которому никто не верит
+телохранитель|каменная статуя, которая ожила|человек, которого не проймёшь
+тот, кто плачет первым|медиум|единственный, кто всё понял
+`);
+CAST[8][1]="предсказатель наугад";CAST[3][2]="душа трактира";CAST[23][2]="тот, кто понимает всё без слов";
+const CRIT=lines(`Смотреть с едой.|Плакали, потом смеялись, потом искали выход.|Сюжета нет, но оторваться невозможно.|Лучшая роль у сквозняка.|После фильма хочется всем позвонить.|Слишком похоже на правду.|Ждём вторую часть. С опаской.|Зал аплодировал. Возможно, из вежливости.|Снято на телефон. На чей, не признались.|Финал разделит вашу семью.|Реалистично: никто не пришёл вовремя.|Дети в восторге. Взрослые записывали.`)[0];
+// суд: [чья черта, обвинение, улика, улика]
+const CASE=lines(`
+O-|в систематической потере чужих зарядок|В кармане найдены три провода. Ни один не свой.|Свидетель видел, как зарядка махала рукой из рюкзака.
+T-|в особо медленных сборах|С момента слова «выхожу» прошло сорок минут.|На носках обнаружена пыль ожидания.
+H+|в шутке во время важного разговора|Запись смеха прилагается. Длина четыре минуты.|Потерпевшая серьёзность в реанимации.
+S-|в приглашении «всего пары человек»|Пара человек насчитала девятнадцать.|Один гость до сих пор живёт на балконе.
+B-|в исчезновении из чата на две недели|Последнее сообщение: «сейчас отвечу».|Был замечен онлайн. Трижды.
+W-|в чрезмерной честности о стрижке|Слова «ну, отрастут» произнесены вслух.|Шапка куплена в тот же день.
+F+|в анализе сообщения «ок»|Анализ занял шесть часов и двух друзей.|Найдена таблица «что он имел в виду».
+C-|в раздувании паники из-за шороха|Шорох оказался пакетом.|Полиция просит больше не звонить.
+R-|в покупке надувного фламинго|Чек на имя «один раз живём».|Фламинго отказывается давать показания.
+A+|в превращении прогулки в соревнование|Победитель объявлен. Остальные просто шли.|Найдена медаль. Самодельная.
+I+|в рассказе сна на сорок минут|Сон содержал три серии и рекламу.|Один слушатель уснул и видел продолжение.
+O+|в перестановке чужих тарелок|Тарелки стоят по росту.|Свидетели слышали довольный вздох.
+R+|в подсчёте, кто сколько съел|Обнаружена таблица. С графиком.|Салат разделён с точностью до листа.
+M+|в пении до восьми утра|Соседи знают слова.|Птицы подали встречный иск.
+T+|в поедании пиццы до приезда остальных|Коробка тёплая. Внутри одна оливка.|На подбородке соус и ни капли стыда.
+S+|в уходе с вечеринки без прощания|Куртка исчезла в 21:04.|В такси, по словам водителя, царило счастье.
+A-|в бездействии при виде мытья посуды|Обвиняемая сторона держала полотенце. Для вида.|Фраза «я потом» записана двенадцать раз.
+B+|в отправке сорока сообщений «ты где»|Прошло девять минут.|Последнее содержало только точки.
+F-|в пропуске новой причёски|Причёска зелёная.|Прошло три встречи.
+W+|в насильственном кормлении гостей|Гости не могут встать.|Контейнеры с собой выданы без согласия.
+M-|в порче праздника фразой «все мы стареем»|Торт в этот момент ещё несли.|Свечи погасли сами.
+C+|в сне во время пожарной тревоги|Одеяло даже не помялось.|Пожарные ходили на цыпочках.
+`);
+CASE[4][3]="Статус «в сети» зафиксирован. Трижды.";CASE[6][3]="Найдена таблица «что бы это значило».";
+const LAW=lines(`
+W+|Прошу учесть: это всё от большой любви.|Посмотрите в эти глаза. Дело закрыто.
+H+|Мой клиент не виноват. Виновата гравитация.|Предлагаю считать это перформансом.
+R+|Статья есть, а состава нет. Проверено дважды.|По статистике, так делают все. Включая суд.
+F+|Там внутри раненая душа. Маленькая, но громкая.|Обвинение не слышит, как это сердце стучит.
+I+|А если всё это приснилось потерпевшим?|Есть версия про двойника из зеркала.
+M+|Зато какой получился день!|Все живы. Все поели. Чего ещё?
+W-|Да, было. И я бы так сделал.|Виноваты все. Просто тут попались.
+S-|Я опросил весь двор. Двор за нас.|У меня сорок свидетелей. Они уже в коридоре.
+`).map(l=>[l[0],l.slice(1)]);
+LAW[6][1][0]="Да, было. И было за что.";LAW[7][1][0]="Весь двор за нас. Двор уже в коридоре.";
+const GUILT=lines(`Мыть посуду три дня. С песней.|Угостить всех мороженым и выслушать мнение каждого.|Неделю отвечать на сообщения за пять минут.|Публично сказать «твоя правда». Громко и с чувством.|Следующую встречу организует осуждённая сторона.|Отдать пульт до воскресенья.|Говорить комплименты до полуночи. Без сарказма.|Прислать своё самое нелепое фото.|Один день соглашаться на всё. В рамках закона.|Нести чужой рюкзак до самого дома.`)[0];
+const FREE=lines(`Отпустить под честное слово и пирожок.|Оправдать. Потерпевшим купить мороженое.|Дело закрыто: суд захотел есть.|Оправдать за обаяние. Второй раз не сработает.|Признать невиновность и всем обняться.|Отложить до выяснения, кто вообще это начал.`)[0];
+// турнир: дисциплина и чья она
+const CUPS=lines(`
+O-|Скоростная потеря ключей
+H+|Кто дольше не засмеётся (и проиграет красиво)
+T-|Марафон «ещё пять минут»
+S-|Разговор с незнакомцем на время
+C+|Сидеть спокойно, когда рядом паникуют
+C-|Придумать самое страшное объяснение шороху
+R+|Найти скидку на то, на что её нет
+I+|Объяснить, почему опоздал дракон
+W+|Обнимашки на выносливость
+W-|Комплимент, похожий на оскорбление
+A+|Армрестлинг с судьбой
+F+|Угадать обиду по одной букве
+M+|Радоваться понедельнику
+M-|Самая грустная песня в караоке
+B+|Кто дольше ждёт ответа и не напишет сам
+O+|Сложить простыню на резинке
+R-|Покупка ненужного за минуту
+S+|Уйти с вечеринки незаметно
+F-|Не заметить намёк размером с дом
+A-|Ничего не делать профессионально
+B-|Исчезнуть и вернуться с магнитиком
+T+|Собрать чемодан, пока играет гимн
+`);
+CUPS[1][1]="Рассмешить камень";CUPS[14]=["B-","Не отвечать в чате дольше всех"];
+// конституция
+const RULES=lines(`
+O-|{A} не хранит общие билеты. Никогда. Даже если просит.
+T-|{A} узнаёт о времени встречи с запасом в сорок минут.
+S-|Гостей зовёт кто угодно, но {A} не больше пяти за раз.
+S+|Когда {A} уходит молча, это не обида. Это батарейка.
+C-|{A} имеет право один раз вернуться и проверить утюг.
+R-|Общие деньги не держит {A}. Фламинго у нас уже есть.
+H+|{A} не шутит первые три минуты серьёзного разговора. Потом можно.
+W-|Перед фразой «я просто честно» {A} считает до десяти.
+F+|Сообщение «ок» запрещено. {A} его расшифровывает до утра.
+B-|Если {A} пропадает, начинаем волноваться на пятый день.
+B+|Доехали домой, напишите. {A} не ложится, пока не ответят все.
+A+|{A} не ведёт счёт в играх для удовольствия.
+A-|{A} не обязан хотеть. Но встать с дивана придётся.
+I+|Идеи после полуночи {A} записывает, а не воплощает.
+O+|Вещи, которые {A} уже разложил по местам, не трогать.
+R+|Если {A} говорит «не надо», значит, уже посчитано.
+W+|{A} раз в неделю делает что-то для себя, а не для всех.
+M+|«Всё будет хорошо» {A} говорит только после того, как выслушает.
+M-|{A} имеет право на плохой день без вопросов.
+C+|Спокойствие {A} не считается равнодушием.
+T+|{A} ждёт остальных у светофора. Даже на зелёный.
+F-|Намёки не работают. Говорите словами, особенно если рядом {A}.
+I-|Если {A} спрашивает «зачем?», ответ должен существовать.
+H-|{A} не смеётся не потому, что обижен человек, а потому, что думает.
+`);
+RULES[12][1]="{A} может ничего не хотеть. Но встать с дивана придётся.";RULES[14][1]="Если {A} наводит порядок, вещи потом не трогать.";RULES[23][1]="Если {A} не смеётся, это не обида. Это обработка шутки.";
+const RULE0=lines(`Последний кусок делится или разыгрывается. Третьего не дано.|Что было сказано в три часа ночи, остаётся в трёх часах ночи.|Кто предложил, тот не обязательно платит. Но пусть приготовится.|Обиды старше года сгорают без компенсации.|Фото, на котором кто-то моргнул, удаляется по первому требованию.|Никто не едет домой голодным.|Кто первый сказал «давайте встретимся», тот выбирает день. Настоящий, с числом.|Спор без еды длится не больше десяти минут.`)[0];
+// долги: за что
+const DEBT=lines(`
+O-|за потерянный зонт, который был чужим|за две зарядки и одну ручку
+T-|за сорок минут у подъезда|за остывшую пиццу ожидания
+S-|за трёх гостей без предупреждения|за голосовое на девять минут
+W-|за комментарий о новой куртке|за правду, о которой не просили
+F+|за ночной разбор одного смайлика|за час утешений
+C-|за звонок «ты жив?» в пять утра|за возвращение к утюгу с полдороги
+R-|за «я потом переведу»|за половину фламинго
+H+|за сорванный серьёзный разговор|за сок, который пошёл носом
+B-|за две недели молчания|за открытку без обратного адреса
+A+|за проигрыш в игре, где нет победителей|за подъём в субботу в шесть
+I+|за сон, рассказанный целиком|за идею, которую пришлось тушить
+O+|за перестановку в чужом шкафу|за напоминание о напоминании
+W+|за суп, от которого нельзя отказаться|за третий свитер в подарок
+M+|за пение в машине|за «зато» в плохой день
+C+|за «да забей» не вовремя|за сон в самый важный момент
+S+|за побег с вечеринки|за выключенный телефон
+T+|за съеденное раньше всех|за перебитую историю
+R+|за «было же сказано»|за чек, разделённый до копейки
+A-|за нетронутую посуду|за «давай без меня»
+F-|за незамеченную стрижку|за пропущенный намёк
+M-|за тост про вечность|за плейлист в дорогу
+B+|за сорок «ты где»|за хранение неловких фото
+I-|за вопрос «а смысл?»|за убитого дракона
+H-|за анекдот, который пришлось объяснять|за каменное лицо на твоём стендапе
+`).map(l=>[l[0],l.slice(1)]);
+// чат компании: [чья черта, фразы]
+const CHATS=[
+["Куда идём в субботу",`
+S-T+|Народ! Суббота! Собираемся!|СУББОТА. Кто живой, пишите плюс
+T-O-|а какой сегодня день|только проснулся мир. что решили
+O+R+|Предлагаю 18:00, центр. Составить голосование?|Могу в 18:15 или в 19:40. Таблицу прикрепляю
+A-M+|мне норм всё|куда все, туда и я
+R-I+|а давайте на крышу|или на поезд и куда привезёт
+C-|а дождь? там дождь обещают. и ветер. и вообще|а если не будет мест? а если будут, но плохие?
+H+|я за. за что, не знаю, но за|возьмите меня, я мало ем (ложь)
+S+B-|посмотрим|я, может, подойду. может, нет
+W+F+|Главное, чтобы всем было хорошо. Кто-нибудь голодный?|Если кто-то не в духе, скажите, перенесём
+W-|мы это обсуждаем третий час|18:00. Центр. Кто опоздал, сам виноват`],
+["Кто съел мой йогурт",`
+F+C-|Мой йогурт. Он был с моим именем.|Я не злюсь. Просто хочу понять ЗАЧЕМ
+H+|он ушёл сам, искать себя|йогурт просил передать, что ты его душишь
+O-|а он был чей-то?|ой. он был вкусный
+R+|В 14:20 был. В 15:05 нет. Выводы простые|Дома были двое: ты и я. Это не я
+W+|Я куплю новый, не ссорьтесь|Возьми мой. Там, правда, половина
+W-|подпиши крупнее|сутки драмы из-за сорока рублей
+I+|а если в холодильнике портал|возможно, это ты из будущего. с ложкой
+M-|всё исчезает. йогурты первые|так и дружба начинается с вишнёвого, а кончается пустой баночкой
+O+|Завожу полки по именам|С завтрашнего дня реестр
+T+|купил. стоит на полке. закрыли тему|уже бегу в магазин`],
+["Сюрприз на день рождения",`
+B+W+|Тсс. Делаем сюрприз. Никому ни слова|Я завожу тайный чат. Это он
+S-H+|ОЙ. кажется, уже знает|я только намекнул. громко
+O+R+|Бюджет, торт, шарики. Делю по людям|Список дел. Напротив каждого имя
+R-|уже взял фейерверк|я купил ослика. напрокат
+C-|а если испугается? а если сердце?|а торт с орехами? у кого аллергия?? срочно
+A-|я могу прийти. это считается?|я по поеданию торта
+I+|тема: подводный цирк|все в костюмах овощей. доверьтесь мне
+T-|а когда?|это ведь не завтра? это завтра?
+F+|Главное, чтобы стало тепло на душе. Я напишу письмо|Я уже плачу, а мы ещё ничего не сделали
+W-|в прошлый раз сюрприз узнал кот раньше всех|просто купите нормальный подарок`],
+["Едем на дачу",`
+T+A+|Выезд в шесть! Утра!|Кто не в машине в 6:00, тот догоняет
+T-|в шесть я только переворачиваюсь на другой бок|оставьте мне дверь машины приоткрытой
+O+|Беру: спички, аптечку, посуду, запасную посуду|Проверьте список. Пункт 14 всё ещё пустой
+O-|я беру настроение. остальное забуду|кто видел мой рюкзак? он был со мной
+C-|там клещи|и связь пропадает. и лес. и вообще
+C+|нормально всё будет|клещи тоже люди
+S-|я позвал ещё соседа. и его брата|а можно плюс четыре?
+S+|я в палатке отдельно. сильно отдельно|сколько там километров до ближайшего человека?
+H+|беру гитару. никто не просил|шашлык я не умею, зато умею рядом стоять
+W+|Возьму тёплые носки на всех|Кто мёрзнет, у меня три пледа`],
+["Кто идёт к врачу с кем",`
+C-|У меня болит. Я уже всё прочёл. Мне осталось мало|Интернет говорит, что это либо шея, либо конец
+F+B+|Я еду. Где ты?|Держись, я в такси
+R+|Это ты спал на пульте|Сначала поешь. Потом диагноз
+H+|завещай мне приставку|можно я возьму твою комнату
+W-|в прошлый раз ты умирал от комара|пей воду и не гугли
+C+|пройдёт|у меня так с марта. живу
+M+|Зато отдохнёшь!|Болеют только к лучшему
+O+|Записываю тебя на 11:30. Паспорт, полис, носки без дыр|Врач, адрес, автобус. Всё прислано выше
+S-|мой друг врач! ну, почти. он ветеринар|спросим в большом чате?
+I+|а вдруг это крылья режутся|может, ты превращаешься. следи за полнолунием`],
+["Делим счёт",`
+R+|По 743. Я посчитал чаевые и скидку|Кто пил сок, тому плюс 120
+R-|давайте я за всех, потом разберёмся|деньги это просто бумажки
+O-|я переведу. вечером. напомните|у меня телефон сел. и карта. и я
+W+|Возьмите с меня чуть больше, мне не сложно|За того, кто сегодня грустил, плачу я
+W-|кто заказал второй десерт, пусть встанет|я ел суп. суп. 180
+A-|а можно натурой? я мою посуду. нет, не мою|сколько скажете
+H+|предлагаю бежать. на счёт три|я расплачусь обаянием
+T+|всё, оплачено, пошли|пока вы пишете, мы уже на улице
+F+|Никто же не обиделся? Точно?|Чувствую, что кто-то обиделся на десерт
+O+|Чек в закреплённых. Срок до пятницы|Переводы подписывайте, пожалуйста`]
+].map(([n,t])=>({n,L:lines(t).map(l=>[l[0],l.slice(1)])}));
+// в чате тоже без рода
+const fixC=(i,j,k,t)=>{CHATS[i].L[j][1][k]=t};
+[[0,1,1,"глаза открылись минуту назад. что решили"],[1,9,0,"новый йогурт стоит на полке. закрыли тему"],[2,1,1,"это был намёк. просто громкий"],[2,3,0,"фейерверк уже в багажнике"],[2,3,1,"ослик оплачен. напрокат"],[3,6,0,"сосед тоже едет. и его брат"],[4,0,0,"У меня болит. Интернет изучен. Мне осталось мало"],[4,2,0,"Это потому что сон на пульте"],[4,4,0,"прошлое прощание было из-за комара"],[4,8,0,"есть знакомый врач! ну, почти. ветеринар"],[5,0,0,"По 743. Чаевые и скидка учтены"],[5,4,1,"у меня был суп. суп. 180"]].forEach(a=>fixC(...a));
+// ——— досье на двоих: сценка подходит, только если у {A} и {B} именно такие характеры ———
+// чья черта | чья черта | сценка. Одинаковые ключи значат, что это про обоих.
+const dos=t=>lines(t).map(([a,b,x])=>({a,b,x,two:a===b}));
+const DOSF=dos(`
+T+|T-|Встреча в семь. {A} пишет «на месте» в 18:50. {B} отвечает «выхожу» из душа.
+T+|T+|Вы однажды решили встретиться и через двадцать минут уже сидели вместе. Никто не помнит зачем.
+T-|T-|Вы договариваетесь увидеться примерно с весны. Оба за. Оба не против и осени.
+T+|C-|{A} уже нажимает «купить билеты». {B} в этот момент спрашивает, что будет, если отменят рейс.
+T+|O+|{A} начинает собирать шкаф. {B} держит инструкцию и молча ждёт, когда позовут.
+T-|A+|{B} составляет план на год. {A} всё ещё думает, что взять к чаю.
+W+|W-|{B} говорит правду. {A} сразу добавляет: «Это из лучших чувств». И так каждый раз.
+W+|W+|Вы пять минут уступали друг другу последний кусок. Он остыл.
+W-|W-|Ваши комплименты звучат как «ну, бывало хуже». Посторонние думают, что вы в ссоре.
+W+|F+|{B} пишет «всё нормально». {A} уже едет. С едой.
+W+|S+|{A} зовёт {B} «просто посидеть со всеми». {B} придумывает причину, хотя хватило бы слова «нет».
+W-|F+|{A} бросает фразу и через минуту о ней забывает. {B} помнит дату и погоду в тот день.
+B+|B-|{A} пишет: «Ты где?» {B} отвечает через четыре дня: «О, привет, сообщение потерялось».
+B+|B+|У вас есть фраза, которую понимаете только вы двое. Вы даже сейчас подумали одну и ту же.
+B-|B-|Вы не общались два месяца и начали разговор с середины. Без «привет».
+B+|M-|{A} хранит ваши старые фото. {B} листает их ночью и ставит грустную музыку.
+B+|S+|{A} хочет видеться чаще. {B} тоже хочет. В теории.
+A+|A-|{A} рассказывает о целях. {B} слушает с дивана и честно восхищается.
+A+|A+|Вы играли «просто так, без счёта». Счёт помните оба.
+A-|A-|Вы собирались куда-то пойти. Остались дома. Лучший вечер за месяц.
+A+|W-|{A} хвастается. {B} находит ошибку в третьем слове.
+A+|C-|{A} говорит «справимся». {B} спрашивает «а если нет?». Работает удивительно хорошо.
+R+|R-|{B} покупает что-то смешное и ненужное. {A} знает, сколько это в обедах.
+R+|R+|Вы выбирали чайник неделю. С таблицей. Чайник отличный.
+R-|R-|Вы пошли за хлебом. Вернулись с гирляндой и без хлеба.
+R+|F+|{B} рассказывает, что болит. {A} даёт три решения. Нужно было просто «ого, обидно».
+R+|I+|{B} придумывает безумную идею. {A} считает, и вдруг получается, что можно.
+S-|S+|{A} знакомится со всеми в комнате. {B} знакомится с хозяйским котом.
+S-|S-|Вы зашли на полчаса и ушли последними. Хозяева уже стелили постель.
+S+|S+|Вы сидели рядом молча, каждый в телефоне. И оба считаете, что отлично пообщались.
+S-|F+|{A} рассказывает всем неловкую историю о вас двоих. {B} улыбается и запоминает.
+O+|O-|{B} полчаса ищет то, что лежит на видном месте. {A} находит, даже не вставая.
+O+|O+|У вас есть список. И список того, чего не хватает в списке.
+O-|O-|Вы оба думали, что ключи у другого.
+O+|H+|{A} объясняет план поездки. {B} на втором пункте изображает экскурсовода.
+O-|R+|{B} спрашивает, куда делись деньги. {A} задаёт себе тот же вопрос.
+H+|H-|{A} шутит. {B} отвечает по существу. Второе смешнее первого.
+H+|H+|Вас однажды попросили выйти, потому что вы не могли перестать смеяться. Или попросят.
+H-|H-|В два часа ночи вы обсуждали, есть ли смысл. Утром обоим было рано вставать.
+H+|C-|{B} паникует. {A} комментирует панику голосом футбольного диктора. Помогает.
+H+|F+|{A} шутит на грани. {B} смеётся, а через два дня спрашивает: «А ты серьёзно тогда?»
+M+|M-|{A} говорит «зато». {B} закатывает глаза. На слове «зато» у вас уже условный рефлекс.
+M+|M+|Дождь, автобус ушёл, телефон сел. Вы вспоминаете этот день как лучший.
+M-|M-|У вас общий плейлист, под который можно только смотреть в окно.
+M+|C-|{B} пишет сообщение на три экрана о том, что всё плохо. {A} отвечает котиком. Становится легче.
+C+|C-|{B} звонит с чем-то ужасным. {A} жуёт и говорит: «Так, спокойно».
+C-|C-|Вы оба проверили, закрыта ли дверь. Потом вернулись вдвоём.
+C+|C+|Вокруг все бегали и кричали. Вы доедали.
+C+|T+|{B} срывается с места и летит. {A} приходит следом пешком и успевает к тому же времени.
+I+|I-|{A} пересказывает сон. {B} ждёт, когда появится смысл.
+I+|I+|У вас есть бизнес-идея, страна и язык. Всё выдуманное, всё проработано.
+I-|I-|Вы вместе повесили полку. Она висит. Вы ею гордитесь.
+I+|O+|{A} говорит «а давай». {B} достаёт календарь. Так у вас и случаются хорошие дни.
+F+|F-|{A} три дня намекает. {B} на четвёртый спрашивает: «А ты чего молчишь?»
+F+|F+|Вы оба поняли, что что-то не так. И оба ответили «да нет, ничего».
+F-|F-|Вы сказали друг другу такое, за что другие не разговаривают год. И пошли есть.
+`);
+// то же для пары
+const DOSL=dos(`
+T+|T-|{A} уже в обуви. {B} уже почти выбирает, что надеть. Такси уехало.
+T+|T+|У вас всё было быстро. Друзья ещё спрашивали «вы что, вместе?», а вы уже выбирали шторы.
+T-|T-|Вы оба полгода ждали, пока другой сделает шаг. Все вокруг видели. Кроме вас.
+W+|W-|{A} говорит «люблю». {B} говорит «шапку надень». Это одно и то же.
+W+|W+|Вы желаете друг другу спокойной ночи минут по сорок.
+W-|W-|Ваша нежность звучит как лёгкая перепалка. Соседи не понимают. Вы понимаете.
+B+|B-|{A} засыпает в обнимку. {B} через десять минут аккуратно забирает свою руку.
+B+|B+|Вы ходите в магазин вдвоём. За одной пачкой масла.
+B-|B-|У каждого свои планы, своя полка и своё одеяло. И вам хорошо.
+B+|S+|{A} спрашивает «о чём думаешь?». {B} правда ни о чём не думает. Никто не верит.
+B+|F-|{A} ждёт, что {B} заметит. {B} замечает. Через неделю. Случайно.
+A+|A-|{A} строит будущее. {B} строит гнездо из пледов. Встречаетесь к ужину.
+A+|A+|Вы соревнуетесь даже в том, кто больше устал.
+A-|A-|Ваше идеальное свидание проходит в пижамах.
+R+|R-|{B} дарит цветы без повода. {A} радуется и сразу думает, во что поставить и сколько это было.
+R+|R+|У вас есть общая таблица. Она романтичнее, чем кажется.
+R-|R-|Вы решили жить вместе где-то между супом и вторым.
+S-|S+|{A} соглашается на вечеринку за двоих. {B} договаривается про «только на час».
+S+|S+|Вы отменили гостей и посмотрели друг на друга с особенной нежностью.
+S-|S-|Про ваши отношения всё знают друзья. Включая то, чего не знаете вы.
+O+|O-|{A} знает, где лежат все носки. {B} не знает, что у носков есть место.
+O+|O+|У вас спор только об одном: какой стороной вешать бумагу. Он не закончится.
+O-|O-|Вы оба забыли про годовщину и оба обрадовались, что другой тоже.
+H+|H-|{A} шутит в самый романтичный момент. {B} держится три секунды.
+H+|H+|Вы не можете поссориться нормально: кто-то всегда начинает смеяться.
+H-|H-|Вы говорите о чувствах словами из толковых книг. И это правда работает.
+H+|F+|{A} отшучивается. {B} слышит, что за шуткой. Этого {A} и боится, и хочет.
+M+|M-|{B} говорит, что всё пропало. {A} варит какао. Ничего не пропало.
+M+|M+|Ваши общие фото можно продавать как лекарство.
+M-|M-|Вам грустно вдвоём гораздо приятнее, чем весело порознь.
+C+|C-|{B} репетирует разговор, которого не будет. {A} спит. Утром всё уже прошло.
+C-|C-|Не ответил один, испугались оба.
+C+|C+|Ваши ссоры выглядят так: «Ты не прав». «Возможно». Ужин.
+I+|I-|{A} придумывает имена вашим будущим собакам. {B} узнаёт, сколько стоит корм.
+I+|I+|У вас уже есть дом у моря, сад и лошадь. Осталось проснуться.
+I-|I-|Вместо стихов вы дарите друг другу хорошие сковородки. И это любовь.
+F+|F-|{A} обижается. {B} узнаёт об этом последним, зато искренне удивляется.
+F+|F+|Вам хватает одного взгляда. Иногда из-за этого взгляда вы потом говорите до двух ночи.
+F-|F-|Вы не гадаете, вы спрашиваете. Половина чужих драм вам просто неизвестна.
+W+|C-|{B} волнуется, {A} обнимает. Со стороны кажется, что так и задумано.
+T+|F+|{A} уже помирился внутри и пошёл дальше. {B} ещё в начале разговора.
+R+|F+|{A} приводит аргументы. {B} хочет, чтобы просто обняли. Аргументы хорошие, но мимо.
+A+|B+|{A} задерживается на работе. {B} греет ужин второй раз и делает вид, что первый.
+O+|I+|{B} придумывает, как провести выходные. {A} следит, чтобы они состоялись.
+`);
+DOSL.find(d=>d.x.includes("помирился")).x="{A} уже десять минут не злится и зовёт пить чай. {B} ещё в начале разговора.";
+DOSL.find(d=>d.x.includes("узнаёт об этом последним")).x="{A} обижается. {B} узнаёт об этом позже всех, зато искренне удивляется.";
+DOSL.find(d=>d.x.startsWith("Не ответил")).x="Одно сообщение без ответа, и волнуетесь уже оба.";
+DOSL.find(d=>d.x.includes("Ты не прав")).x="Ваши ссоры выглядят так: «Это из-за тебя». «Возможно». Ужин.";
+DOSL.find(d=>d.x.includes("отменили гостей")).x="Гости отменились. Вы посмотрели друг на друга с особенной нежностью.";
+
+// ——— «Знаешь друга?»: ситуация, что сделает человек с левым полюсом и с правым ———
+const KNOW=lines(`
+Поезд через час. {A}…|ещё ищет носки|уже ходит по перрону
+Друзья пишут «выходи». {A}…|отвечает «сейчас» и ложится обратно|уже на улице, без шапки
+Новый телефон из коробки. {A}…|читает, что написано на крышке|включил и уже звонит
+Очередь в кафе. {A}…|стоит и спокойно смотрит в окно|находит другое кафе
+Ты в ужасной кофте. {A}…|говорит «сними»|говорит «тебе идёт», и это почти правда
+Незнакомец плачет в автобусе. {A}…|смотрит в телефон, чтобы не мешать|протягивает салфетку и конфету
+Ты опоздал на встречу. {A}…|встречает фразой «наконец-то»|встречает фразой «замёрзли? пойдём греться»
+Подарок не понравился. {A}…|так и скажет|будет носить его при тебе
+Вы не виделись месяц. {A}…|не заметит|уже дважды спросит, когда увидитесь
+Старые переписки. {A}…|удаляет и не жалеет|хранит и иногда перечитывает
+Переезд в другой город. {A}…|собирает рюкзак и машет рукой|плачет на вокзале и обещает звонить каждый день
+Ты не отвечаешь три часа. {A}…|тоже не отвечает, и это нормально|пишет «ты жив?»
+Настольная игра. {A}…|играет ради печенья|играет ради победы и немного крови
+Свободная неделя. {A}…|лежит и доволен|записался на курсы, забег и испанский
+Предложили повышение. {A}…|спрашивает, а можно без него|спрашивает, когда следующее
+Кто-то сделал лучше. {A}…|радуется и ест дальше|идёт переделывать своё
+Меню на двадцать страниц. {A}…|тычет пальцем|изучает до конца и сравнивает цены
+Монетка вместо решения. {A}…|кидает и верит|кидает, а потом всё равно считает
+Скидка девяносто процентов. {A}…|хватает не глядя|читает мелкий шрифт
+Две дороги домой. {A}…|идёт, куда ноги несут|знает, какая на четыре минуты короче
+Вечер пятницы. {A}…|собирает всех|собирает плед и сериал
+Гости засиделись. {A}…|предлагает ещё чай|начинает мыть посуду с намёком
+В купе незнакомцы. {A}…|через час знает, как зовут их детей|через минуту уже спит. Или делает вид
+Телефонный звонок. {A}…|берёт с первого гудка|ждёт, пока он закончится, и пишет «что?»
+Стол {A}…|похож на раскопки|можно показывать в каталоге
+Сборы в отпуск. {A}…|кидает в сумку первое, что попалось|отмечает галочкой каждый носок
+«Где документы?» {A}…|бледнеет|достаёт папку «Документы»
+Срок завтра. {A}…|начинает сегодня в полночь|закончил три дня назад
+Важное совещание. {A}…|слушает и записывает|рисует начальника в виде тостера
+Кто-то споткнулся. {A}…|спрашивает, цел ли|спрашивает, цел ли, но сквозь смех
+Тебя уволили. {A}…|садится и говорит серьёзно|через минуту заставит тебя смеяться
+Семейное фото. {A}…|стоит ровно|ставит рожки всем, до кого дотянется
+Идёт дождь. {A}…|включает грустную музыку|идёт прыгать по лужам
+Праздник удался. {A}…|думает, что завтра на работу|думает, что завтра повторим
+«Как дела?» {A}…|вздыхает|отвечает «отлично» и так и думает
+Проиграла любимая команда. {A}…|так и знал ещё в начале|говорит, что в следующий раз точно
+Самолёт трясёт. {A}…|пишет прощальное сообщение|просит ещё чаю
+Начальник пишет «зайди». {A}…|вспоминает всю жизнь|заходит
+Ночью что-то упало на кухне. {A}…|не дышит|переворачивается на другой бок
+Потерялся чемодан. {A}…|уже звонит во все службы|говорит «найдётся» и идёт есть
+Старый шкаф на даче. {A}…|думает, как его вынести|проверяет, нет ли там прохода
+Облако. {A}…|скажет, что будет дождь|скажет, что это кит в шляпе
+Скучная лекция. {A}…|конспектирует|мысленно уже воюет с драконом
+Инструкция к игре. {A}…|читает правила|придумывает свои
+Ты сказал «ок». {A}…|понимает это как «ок»|три часа думает, что это значит
+Грустный фильм. {A}…|замечает ошибку монтажа|плачет ещё на титрах
+Критика при всех. {A}…|пожимает плечами|помнит об этом через год
+Кто-то в комнате не в духе. {A}…|не в курсе|видит с порога
+`).map((x,i)=>({i:i>>2,q:x[0],o:[x[1],x[2]]}));
+// без рода у {A} и у читателя
+const kn=(i,q,l,r)=>{const k=KNOW[i];if(q)k.q=q;if(l)k.o[0]=l;if(r)k.o[1]=r};
+kn(2,0,0,"включает и уже звонит");kn(6,"У тебя опоздание на полчаса. {A}…",0,"говорит «замёрзли? пойдём греться»");kn(11,0,0,"пишет «всё в порядке?»");kn(13,0,"лежит и ни о чём не жалеет","идёт на курсы, забег и испанский");kn(24,"Как выглядит стол? {A}…","живёт на раскопках","держит всё как в каталоге");kn(27,0,0,"отдыхает: всё готово три дня как");kn(30,"У тебя неприятности на работе. {A}…");kn(35,"Проиграла любимая команда. {A}…","говорит: «Это было ясно с самого начала»","говорит: «В следующий раз точно»");kn(44,"От тебя пришло «ок». {A}…");
+
+// ——— окно для двоих, которые вместе ———
+// как человек показывает любовь: ключ, название, как это выглядит, чего ждёт
+const LANG=[
+ ["W+F+","словами",["{A} скажет «скучаю» посреди рабочего дня.","{A} пишет длинные сообщения и перечитывает ответ."],"Любит слышать, а не догадываться. Говорите вслух."],
+ ["B+S+","временем вдвоём",["{A} отменит всех ради вечера на двоих.","{A} хочет просто быть рядом. Даже если каждый занят своим."],"Нужен вечер без телефонов. Хотя бы один в неделю."],
+ ["R-I+","сюрпризами",["{A} приносит что-то странное и говорит: «Увидел и вспомнил о тебе».","{A} помнит, что ты однажды хвалил на витрине."],"Радуйтесь подарку сразу. Даже если это камень."],
+ ["O+W+","делами",["{A} чинит, заряжает, привозит. Это и есть «люблю».","{A} заправит машину и не скажет ни слова."],"Замечайте сделанное. Простое «спасибо, вижу» стоит дороже цветов."],
+ ["B+W+","объятиями",["{A} подходит и обнимает без причины.","{A} держит за руку даже в очереди."],"Не отстраняйтесь на бегу. Десять секунд решают вечер."],
+ ["H+M+","смехом",["{A} пойдёт на любую глупость, чтобы кто-то улыбнулся.","{A} шлёт сорок смешных видео. Это сорок признаний."],"Смейтесь в ответ. А когда нужно всерьёз, так и скажите."],
+ ["C+R+","надёжностью",["{A} не говорит красиво. {A} просто всегда приходит.","{A} решает проблему раньше, чем о ней узнают."],"Не ждите фейерверков. Смотрите, кто рядом, когда плохо."],
+ ["B-T+","свободой",["{A} не держит и не проверяет. Это доверие, а не холод.","{A} зовёт в приключение, а не на разговор."],"Не путайте тишину с равнодушием. Спросите прямо."]
+];
+LANG[2][2]=["{A} приносит что-то странное и говорит: «Это же вылитые мы».","{A} помнит, на что ты смотришь в витрине дольше трёх секунд."];
+// как человек ссорится
+const FIGHT=[
+ ["T+C-","вспыхивает",["{A} начинает на полной громкости. Через десять минут всё прошло, но не у всех.","{A} хлопает дверью и возвращается за курткой."]],
+ ["S+F+","молчит",["{A} уходит в тишину. Она громче любого крика.","{A} говорит «ничего» таким голосом, что это явно всё."]],
+ ["R+W-","приводит факты",["{A} помнит, кто что сказал, и готов зачитать.","{A} выигрывает спор и проигрывает вечер."]],
+ ["H+","шутит",["{A} шутит, чтобы не было больно. Иногда выходит наоборот.","{A} смеётся посреди ссоры. Дальше либо мир, либо война."]],
+ ["W+B+","мирится",["{A} не выдерживает первые пятнадцать минут и идёт обниматься.","{A} извиняется даже за то, чего не было."]],
+ ["C+","пережидает",["{A} ждёт, пока пройдёт. Пройдёт, но потом припомнят.","{A} отвечает так спокойно, что хочется кричать."]],
+ ["B-","уходит проветриться",["{A} берёт куртку. Это не конец, это пауза.","{A} исчезает на два часа и приходит с пирожками."]]
+];
+FIGHT[2][2][0]="{A} помнит, кто что сказал, и может зачитать.";
+const PEACE=lines(`Не решайте ничего голодными.|Сначала «тебе больно?», потом «кто виноват».|Пишите не «ты всегда», а «мне сейчас».|Один говорит две минуты, другой молчит. Потом наоборот.|Поссорились вечером, договорили утром. Половина не доживёт до завтрака.|Придумайте слово, после которого оба замолкают. Глупое работает лучше.|Извиняться можно едой. Проверено поколениями.|Обнимитесь на двадцать секунд, даже если злитесь. Злиться станет неудобно.`)[0];
+// главы вашей истории: название, [[ключ {A}, текст]…] и общий вариант
+const TALE=[
+ ["Как всё началось",[["T+","{A} пишет первым сообщением что-то вроде «поехали?». {B} едет."],["H+","{A} шутит. {B} смеётся не там, где задумано. С этого и пошло."],["W+","{A} замечает, что {B} мёрзнет. Дальше была куртка и три часа разговора."],["S+","{A} молчит весь вечер, а потом говорит одну фразу. {B} её помнит."],["R+","{A} долго взвешивает. {B} успевает подумать, что это отказ."],["I+","{A} рассказывает что-то невозможное. {B} почему-то верит."]]],
+ ["Первое свидание",[["O-","{A} путает место встречи. Вы находите друг друга через сорок минут и три кафе."],["O+","{A} бронирует столик, проверяет погоду и берёт запасной зонт."],["A+","{A} ведёт в лучшее место города. {B} хочет шаурму. Побеждает шаурма."],["C-","{A} репетирует перед зеркалом. {B} тоже. Оба говорят не то."],["B-","{A} предлагает просто идти. Вы доходите до другого конца города."],["M+","Идёт дождь. {A} говорит «зато романтично». И это правда."]]],
+ ["Первая ссора",[["F+","{B} пишет «ок» с точкой. {A} замечает точку."],["T-","{A} собирается так долго, что фильм начался без вас."],["W-","{A} честно отвечает, идёт ли это пальто. Не идёт."],["S-","{A} приводит друзей на вечер, который {B} считает вечером на двоих."],["R-","{A} покупает кресло-мешок. Большое. Очень."],["R+","{A} говорит «логично же». Не надо было говорить «логично»."]]],
+ ["Жизнь под одной крышей",[["O+","{A} раскладывает кружки по цвету. {B} живёт дальше, стараясь не дышать на полку."],["O-","{A} оставляет носок посреди комнаты. {B} уже дал носку имя."],["S+","{A} просит час тишины. {B} шёпотом спрашивает, прошёл ли час."],["H+","{A} озвучивает мысли кота. Кота у вас ещё нет."],["B+","{A} пишет из соседней комнаты: «Скучаю»."],["A-","{A} предлагает ничего не делать. {B} впервые в жизни соглашается."]]],
+ ["Через десять лет",[["M+","{A} всё ещё радуется, когда хлопает входная дверь."],["B+","У вас коробка с билетами из кино. {A} её никому не даёт."],["A+","{A} покоряет очередную вершину. {B} держит термос. Без термоса не вышло бы."],["B-","Вы по-прежнему уезжаете порознь и возвращаетесь друг к другу."],["C+","За десять лет сломалось всё, кроме вас. {A} говорит, что так и планировалось."],["I+","{A} пишет о вас сказку. Дети просят убрать вас из неё: слишком похоже."]]]
+];
+TALE[0][1][0][1]="{A} сразу пишет «поехали?». {B} едет.";TALE[3][1][1][1]="{A} оставляет носок посреди комнаты. У носка уже есть имя, и придумать его пришлось {B}.";TALE[3][1][1][1]="{A} оставляет носок посреди комнаты. {B} здоровается с ним по утрам.";
+// идеи свиданий: общая черта пары
+const DATES=lines(`
+S+|Кино дома, одеяло на двоих, телефоны в другой комнате.
+S-|Пойти на чужую вечеринку и придумать себе новые имена.
+T+|Сесть в первый автобус и выйти на последней остановке.
+T-|Завтрак, который плавно станет ужином.
+R-|Монетка решает всё: куда, что есть и когда домой.
+R+|Каждый получает тысячу и час. Кто купит другому подарок лучше?
+I+|Построить крепость из подушек. Взрослым туда нельзя.
+I-|Вместе починить то, что сломано с прошлого года. Потом пицца.
+A+|Научиться чему-то вдвоём за вечер. Проигравший моет посуду.
+A-|Лежать на траве и выбирать, какое облако смешнее.
+H+|Повторить первое свидание, но в самых нелепых нарядах.
+H-|Прогулка без телефонов и один честный вопрос на каждой скамейке.
+M+|Встретить рассвет. Да, встать. Да, оно того стоит.
+M-|Ночной город, один плащ на двоих и грустный саксофон в наушниках.
+O+|Приготовить блюдо с рецептом на две страницы. По граммам.
+O-|Приготовить что-нибудь из того, что осталось. Название придумать потом.
+W+|Приготовить ужин друг другу. Готовите одновременно, на одной кухне.
+F+|Написать друг другу по письму и открыть через год.
+C-|Вечер, на котором запрещено слово «а вдруг».
+B+|Разобрать старые фото и рассказать, что было за кадром.
+B-|Провести день порознь и вечером рассказать друг другу лучшее.
+C+|Пойти на самые страшные горки. Кто первым крикнет, тот угощает.
+`);
+DATES[8][1]="Научиться чему-то вдвоём за вечер. Кто отстал, моет посуду.";DATES[21][1]="Пойти на самые страшные горки. Кто крикнет, тот угощает.";
+// вопросы друг другу, каждый день три новых
+const ASKL=lines(`Что я делаю, от чего тебе сразу спокойнее?|Какой наш день хочется прожить ещё раз?|О чём ты думаешь, что я не замечаю, а я замечаю?|Чего ты хочешь, но не просишь?|Какая моя привычка смешная, а какая уже нет?|Если бы завтра не надо было никуда, как прошёл бы день?|Когда тебе в последний раз было со мной очень легко?|Что в твоём детстве было таким, что хочется повторить у нас?|За что ты до сих пор немного обижаешься?|Что во мне оказалось не таким, как казалось сначала?|Как понять, что тебе плохо, если ты молчишь?|Какой подарок от меня самый любимый?|Чего ты боишься из того, о чём мы не говорили?|Где мы через пять лет?|Что тебе хочется делать вместе чаще?|А что лучше делать порознь?|Какую песню ты бы поставил нам в титры?|Что мы делаем лучше всех знакомых пар?|Когда ты мной гордишься?|Что я говорю, когда злюсь, и что тебе хочется услышать вместо этого?|Какой глупый спор у нас самый любимый?|Если бы мы открыли кафе, что было бы в меню?|О чём ты мечтаешь с десяти лет?|Что бы ты сказал нам в день знакомства?`)[0];
+ASKL[16]="Какая песня играла бы у нас в титрах?";ASKL[23]="Какой совет дать нам в день знакомства?";
+// ——— детектив: преступление и улики по чертам ———
+const CRIME=lines(`Кто-то съел торт до начала праздника|Кто-то переименовал чат в «Клуб картошки»|Кто-то увёл надувного фламинго|Кто-то поставил на звонок крик чайки всем сразу|Кто-то заказал сорок пицц на чужой адрес|Кто-то научил попугая говорить «сам такой»|Кто-то покрасил забор в розовый|Кто-то спрятал пульт в холодильнике`)[0];
+const CLUE=both24(`
+Преступление длилось четыре часа. Никто никуда не спешил.|Рядом нашли недопитый чай. Второй. Третий.
+Всё произошло за сорок секунд. Следы ещё дымятся.|Дверь открыта ногой, свет забыт включённым.
+Осталась записка: «Так вам и надо».|На слова «зачем?» кто-то фыркнул за стеной.
+Осталась записка: «Простите. В духовке пирог».|Перед побегом кто-то укрыл пострадавших пледом.
+После преступления в чате тишина на пять дней.|Рюкзак исчез вместе с преступником. Телефон недоступен.
+На месте найден браслет дружбы. Потёртый.|Через час кто-то написал пострадавшим: «Вы как?»
+На полпути преступник прилёг. Отпечаток на диване тёплый.|Половина плана выполнена. На вторую стало лень.
+На стене отметка: «Личный рекорд».|Преступление сфотографировано с лучшего ракурса.
+Орудие выбрано наугад. Сработало.|На полу монетка. План решал орёл.
+Найдена схема с тремя запасными выходами.|Чек на оборудование приложен. Со скидкой.
+Соседи знают всё: преступник рассказал им сам.|По дороге преступник познакомился с охранником.
+Свидетелей нет. Преступник ждал, пока все уйдут.|Камера сняла только капюшон и тишину.
+На месте остались ключи, носок и паспорт. Чужой.|Преступник вернулся трижды: что-то забыл.
+После кражи кто-то протёр полку.|Всё разложено по цвету. Даже улики.
+Ни одной шутки на месте преступления. Подозрительно.|Преступник оставил пояснение на двух страницах.
+На зеркале нарисованы усы.|Сигнализация теперь смеётся.
+В проигрывателе грустная песня. На повторе.|На окне выведено пальцем: «Всё тлен».
+На месте нашли конфетти.|Кто-то насвистывал. Весело. Очень весело.
+Замок проверен восемь раз. Уже после побега.|Рядом валяется список «Что может пойти не так». Шесть страниц.
+Сработала сирена. Преступник доел бутерброд.|Пульс на умных часах преступника: пятьдесят восемь.
+Выбран самый простой способ. И самый надёжный.|Дверь снята с петель и аккуратно приставлена к стене.
+Следы ведут в шкаф и там кончаются.|Свидетели говорят о человеке в плаще из занавески.
+Преступнику кричали «стыдно!». Не подействовало.|На автоответчике сорок жалоб. Ни одна не прослушана.
+На салфетке следы слёз. Преступника.|Преступник извинился перед фикусом.
+`);
+CLUE[15][1]="Сигнализация теперь хрюкает.";CRIME[5]="Кто-то научил попугая ругаться на гостей";
+// ——— суперкоманда: сила и слабость ———
+const POWER=lines(`
+останавливает время. Своё точно|погибает от слова «быстрее»
+перемещается раньше, чем подумает куда|не умеет стоять в очереди
+говорит правду, от которой гаснут лампочки|обычное «спасибо» вызывает короткое замыкание
+лечит супом на расстоянии|не может пройти мимо голодного голубя
+становится невидимкой, когда зовут на семейный ужин|исчезает и тогда, когда нужно остаться
+находит своих в любой точке мира|теряет силу, если не ответили на сообщение
+не поддаётся ничьим приказам. Даже своим|подушка обнуляет все способности
+поднимает любую гору. И выкладывает фото|второе место отнимает силы на неделю
+всегда случайно нажимает верную кнопку|на слово «почему» ответа нет
+видит будущее на семь ходов вперёд|зависает в отделе с йогуртами
+подчиняет толпу одной историей|в тишине начинает мигать
+растворяется в воздухе через час после начала вечеринки|звонок с незнакомого номера смертелен
+создаёт хаос, в котором теряется любой враг|теряется там же
+раскладывает врагов по алфавиту|криво висящая картина лишает воли
+одним взглядом прекращает любой балаган|не распознаёт розыгрыши
+обезвреживает злодеев смехом|смеётся в самый неподходящий момент
+чувствует приближение понедельника за двое суток|солнечные выходные сбивают настройки
+включает свет в людях|верит злодеям на слово
+слышит опасность за три улицы|слышит её и там, где её нет
+спит во время взрыва|просыпает и спасение мира
+чинит вселенную изолентой|не видит драконов, даже когда они рядом
+открывает двери в другие миры|забывает закрыть
+отражает любые обиды|вместе с намёками
+читает мысли по одной запятой|и потом думает о них до утра
+`);
+const SQN=lines(`Лига «Сейчас приду»|Отряд «Кто это съел»|Мстители за остывший чай|Бюро внезапных идей|Команда «Зато весело»|Спасатели в тапочках|Союз немного странных|Дежурная смена чудес`)[0];
+const FOE=lines(`Доктор Понедельник|Капитан Обязательно Позвони|Граф Мелкий Шрифт|Королева Очередей|Барон Шумный Сосед|Тётя Когда Свадьба|Лорд Низкий Заряд|Профессор Мы Вам Перезвоним`)[0];
+// ——— школа: предмет, чья черта, похвала, замечание ———
+const CLASSES=lines(`
+Физкультура|T+|бежит, даже когда не просили|сдаёт бег шагом. Мечтательным
+Математика|R+|считает быстрее учителя|получает верный ответ, но не знает откуда
+Литература|I+|дописывает финал, если старый скучный|просит издание с картинками. И покороче
+Пение|M+|поёт громко, радостно и иногда в ноты|поёт только грустное. Класс плачет
+Труды|O+|табуретка ровная, стружка подметена|табуретка вышла. Из окна
+Поведение|C+|спит во время пожарной тревоги|вызывает пожарных из-за чайника
+Дружба народов|S-|знает всех, включая завхоза|дружит с аквариумом
+Доброта|W+|отдаёт булочку соседу по парте|отдаёт булочку в обмен на честный отзыв
+Психология|F+|утешает учителя после контрольной|не замечает, что учитель плакал
+Юмор|H+|выходит к доске, как на сцену|просит объяснить, что смешного
+`).map(([n,k,g,b])=>({n,k,g,b}));
+// ——— «Спроси о вас»: сайт понимает вопрос и отвечает по характеру, а не наугад ———
+// тема | начала слов (= слово целиком) | какие черты смотрим | d: дело, которое кому-то достаётся, поэтому по очереди; w: слабая подсказка
+const LEX=`
+посуда|посуд мыть моет помоет кружк тарелк раковин|O-T-|d
+уборка|убер убор убира пылесос мусор вынос чист грязн мыл|O-T-|d
+деньги|платит= платить= плати= заплат оплат счет чек скин|R-W+|d
+траты|потрат трат спуст зарплат транжир разор скидк куп покуп накуп|R-T+
+экономия|эконом жадн скуп копит накоп сэконом|R+W-
+богатство|богат миллион заработ разбогат бизнес фирм стартап|A+R+
+долг|долг= долги должен вернет= занял одолж|O+B+
+готовка|готовит= готовить= готовк приготов сварит пожар испеч пирог борщ суп блин кухн|W+O+|d
+еда|съест доест сожрет кусок кусоч обжор голод перекус котлет|A-O-
+торт и вещи для всех|принес несет привез вещ торт|O+W+|d
+магазин|магазин= магазине= продукт сбега сходит сгоня|T+W+|d
+звонок|звон позвон трубк|S-C+|d
+руль|руль= руля= рулем= рулит водит= водител поведет везет машину= довез подвез|C+O+|d
+опоздание|опозд опазд проспит просп задерж|O-T-
+пунктуальность|вовремя пунктуал заран|O+T+
+сон|спит спат заснет уснет усн дрых храп ляжет|C+T-
+подъём|разбуд будит будильник встанет подъем проснет|O+T+|d
+потери|потеря теря посеет ключи|O-R-
+забывчивость|забуд забыл забыв рассеян|O-F-
+план|план организ соберет собира маршрут билет заброни брони|O+R+|d
+ремонт|ремонт почин чинит полк собрать мебел молот гвозд|O+I-|d
+собака|собак выгул песик щен|W+T+|d
+музыка|музык песн плейлист включит колонк|S-I+
+караоке|караоке поет споет петь пел|S-M+
+танцы|танц спляш танцп дискотек|S-T+
+пьянка|пить пьет выпива напива накат похмел|S-R-
+вечеринка|вечерин тусов тусит тус клуб отрыв напьет пьян выпьет бухн|S-T+
+тост|тост речь выступ сцен публик микрофон|S-C+
+анекдот|анекдот шут смеш рассмеш юмор прикол угар ржет|H+S-
+смех не вовремя|засме смеят смеет хохоч хихик|H+C-
+слёзы|плач заплач расплач слез рыда ревет реве|F+C-
+грусть|груст депресс тоск хандр нытик ноет ныть уны|M-F+
+смена жизни|уволит уволен бали дауншифт|R-B-
+срыв|кран стопкран|R-T+
+радость|счастл радост позитив улыб весел оптимист|M+H+
+злость|злит зол злой злая зла разозл бесит взбес сорвет= орет наор взорв|W-C-
+драка|драк подерет дерет удар побьет ударит|W-T+
+ссора|ссор ругат поруг руга скандал конфликт спор споре= поспор переспор|A+W-
+мир|помир мирит успоко разним|W+C+
+извинения|извин прощен прости простит|W+F+|d
+обида|обид обиж дуется|F+B+
+правда|правд честн прямо= прямоли|W-F-
+враньё|врет врать соврет вра обман лжет ложь притвор|R+F-
+секрет|секрет тайн разболт проболт сплет слух|S-F+
+хранение секрета|сохранит доверит довер надежн положит|B+C+
+помощь|помо выруч спас= спасет спасат поддерж|W+B+
+забота|забот обнима обним добр ласков нежн|W+F+
+грубость|груб хам язв токсич сарказм подкол|W-H+
+лидер|главн лидер вожак командир команд босс начальн директор президент|A+T+
+победа|побед выигр захват чемпион первое турнир соревн настолк|A+R+
+карьера|карьер работ трудог проект успех успеш добьет|A+O+
+лень|лен лентя лежит дива бездел прокраст отклад|A-T-
+велосипед и самокат|велосип самокат скейт|T+R-
+спорт|спорт бег= бегать пробеж трениров качал зал= турник марафон|A+T+
+учёба|экзам учит= учится учеб диплом сдаст= списат контрольн отличник|O+R+
+ум|умн гени мозг логик шахмат загад головолом умнее|R+I+
+глупость|глуп туп дурак дура дурац тупи|R-T+
+хитрость|хитр ограб преступ маф украд афер мошен|R+C+
+тюрьма|тюрьм посад полиц арест закон|R-T+
+интриги|манипул интриг месть= мстит отомст предаст преда подстав|R+W-
+уговоры|уговорит убедит договорит очару|S-R+
+наивность|повер наивн уговорят уговарив обмануть мошенникам|W+R-
+нелепость|тапк носк грабл наступит вляп|O-R-
+защита|защит заступ хулиган|W+C+
+награда|нобел преми медал оскар|A+R+
+истории|расскаж рассказ истори байк|S-I+
+острая еда|острый острое перец|R-T+
+блог|блог подкаст стрим|S-A+
+вес|растолст потолст поправ|A-O-
+языки|выуч китайск английск язык|O+R+
+проигрыш|проигр слив|R-O-
+вызов|вызов вызыв такси скорую|O+C+
+крик|накрич крич заорет|W-C-
+одиночество|один= одна= балкон монаст|S+B-
+риск|риск рискн казин ставк спор= слаб= экстрем|R-T+
+смелость|смел храбр прыг прыжок парашют скал|C+T+
+страх|боит бояс испуг струс трус ужас страшн пауч визж|C-
+паника|паник нерв волну пережив тревож стресс истер|C-F+
+спокойствие|спокойн невозмут дзен хладнокр терпел терп|C+T-
+выживание|выжив остров зомби апокалип лес= катастроф потоп|O+R+C+
+смерть в фильме ужасов|умрет погиб помрет|R-C-
+побег|сбеж убеж сбега побег свалит слин исчез пропад|B-S+
+уход раньше всех|уйдет уходит ушел домой|S+T-
+переезд|переед уед эмигр друг.. страну кочев|B-A+
+приключение|приключ путешеств поход автостоп поездк путеш|T+I+
+любовь|влюб любов любит роман страст|F+R-
+бывшие|бывш экс=|R-B+
+свидание|свидан флирт соблазн пикап познаком подкат|S-T+
+свадьба|жен= женит замуж свадьб брак поженит предложение|B+W+
+сердце|сердц|B-F-
+жалоба|жалоб жалуется пожалу|W-A+
+хвастовство|хваста похваст понты понтов|S-A+
+розыгрыш|розыгр разыгр прикол|H+R+
+клад|клад= сокровищ|I+T+
+путаница|перепут напута пута|O-R-
+поучения|научит поучает учит= нотац совет=|A+O+
+новости|новост|M-F+
+порча|испорт портит|O-T+
+измена|измен изменщ налево разведет разведут развод|B-W-
+верность|верн= верный верная верен предан однолюб|B+C+
+ревность|ревн контролир следит проверяет|B+C-
+дети|дет ребен нян родител мам= пап= отец отцом матер|W+C+
+дружба|друг= друж подруг подруж приятел|B+W+
+щедрость|щедр подар дарит отдаст|W+R-
+жадность|жмот скряг жаб прижим зажмет зажим|R+W-
+скромность|скромн стесн застен|S+H-
+наглость|нагл борз дерз бесцерем|W-A+
+сила воли|курит бросит= бросил диет худе похуде|A+O+
+татуировка|тату набьет набить|R-T+
+чемоданы|понесет чемодан сумк тяж тащ|W+A+|d
+хлеб и пиво|хлеб пивом пойдет= сгон|T+W+|d
+потеряться|заблуд потеряется застря навигатор|O-R-
+пожар|сожж сожг сгори подожж взорвет|O-T+
+холод|замерз мерз холодн отморо|C-S+
+дорога|доедет доберет|O+R+
+долгая жизнь|переживет долгожит|C+O+
+капитуляция|сдастся сдается сдадут отступ|A-W+
+животные|котов кошек котик питом хомяк попуга|W+S+
+праздник|нарядит елк украс гирлянд поздрав|M+W+
+остаться до конца|остан досид|S-T-
+хранение|хран сберег|B+C+
+отказ|откаж отказ|A-C-
+вражда|враг врагов|W-R+
+скука|скуч уныл занудн зануд душн|H-O+
+болтовня|болт говор разговор трещ голосов кружоч спойлер|S-M+
+молчание|молч промолч тих интроверт одиноч|S+C+
+сообщения|ответит отвеч сообщен переписк чат= чате= игнор|B+S-
+письмо|напишет|B+S-|w
+идея|иде придум фантаз креатив изобрет|I+
+творчество|рису картин стих книг музе худож творч|I+F+
+странность|странн чудак безумн псих сумасш крыш|I+R-
+мечты|мечт вообраз снит инопланет косм|I+S+
+мистика|гороскоп гада таро примет призрак привид мист ведьм магия|I+R-
+красота|красив стильн мод= модн одет одев наряд селфи инстаг|S-A+
+слава|звезд знамен блогер популяр известн телевиз слав|S-A+
+порядок|порядок поряд аккурат чистюл педант перфекц идеальн|O+A+
+хаос|хаос бардак беспоряд ката сломает слома разобь разбил урон|O-T+
+решительность|реша решит выбира выберет выбор|A+R+
+нерешительность|сомнев колеб мнется долго дольше|T-C-
+скорость|быстр первым первой первый скор|T+|w
+медлительность|медлен последн позже|T-|w
+упрямство|упрям уперт настоит настойч|A+W-
+уступчивость|уступ соглас прогн подчин|W+A-
+странные покупки|алиэкспр ненужн бесполез|R-I+
+врач|болезн болеет заболе больн врач лечит симптом|C-F+
+мудрость|мудр совет подскаж взросл разумн|C+R+
+детство|инфантил капризн капризнича дурач|H+O-
+понимание|пойм поним чувств замет почувств|F+
+равнодушие|пофиг плева равнодуш безразл наплев|F-C+
+соседство|ужив сосед квартир съед|O+W+
+игры|игра= игры= геймер приставк комп|S+A+
+интернет|мем= мемы= мемов= телефоне= тикток сериал залип скролл|A-S+
+чай и кофе|чай кофе|W+T-|w
+море|море пляж океан юг= загор|M+A-|w
+горы|гор= горы горах поход палатк|A+T+|w
+дом|дома домосед плед|S+T-|w
+бар|бар= баре= паб пиво= пива= вино= вина= вином=|S-M+|w
+кино|кино фильм театр|S+I+|w
+музей|выстав галере экскурс|I+R+|w
+концерт|концерт фестив|S-T+|w
+баня|баня бане сауна шашлык дача даче|M+T-|w
+лес|лес лесу природ озер рыбалк|S+C+|w
+город|город центр|S-T+|w
+пицца|пицц бургер шаурм фастфуд|M+T+|w
+суши|суши ролл роллы сашими|I+O+|w
+ресторан|ресторан кафе|S-W+|w
+настольные игры|настол монопол карт|H+R+|w
+кошка|кош кот= коты|S+W+|w
+зима|зим снег лыж|S+C+|w
+лето|лет= лето летом|M+S-|w
+утро|утр рассвет|O+T+|w
+ночь|ноч|I+S+|w
+учитель|учител препод|W+O+|w
+самолёт|самолет лет перелет|T+C+|w
+поезд|поезд|T-S-|w
+победитель спора|прав= права=|A+R+|w
+`.trim().split("\n").map(l=>{const [n,s,k,f]=l.split("|");return{n,s:s.split(" ").filter(x=>!/\./.test(x)),k,d:f==="d",w:f==="w"}});
+
+// чем называется каждый полюс черты: «Меряю скорость», «не хватило скорости»
+const POLE={"T+":["скорость","скорости"],"T-":["неторопливость","неторопливости"],"W+":["доброту","доброты"],"W-":["прямоту","прямоты"],"B+":["привязанность","привязанности"],"B-":["независимость","независимости"],"A+":["напор","напора"],"A-":["умение лежать","умения лежать"],"R+":["расчёт","расчёта"],"R-":["безрассудство","безрассудства"],"S+":["любовь к тишине","любви к тишине"],"S-":["общительность","общительности"],"O+":["порядок","порядка"],"O-":["хаос","хаоса"],"H+":["чувство юмора","чувства юмора"],"H-":["серьёзность","серьёзности"],"M+":["солнечность","солнечности"],"M-":["мрачность","мрачности"],"C+":["спокойствие","спокойствия"],"C-":["тревожность","тревожности"],"I+":["фантазию","фантазии"],"I-":["трезвость взгляда","трезвости взгляда"],"F+":["чуткость","чуткости"],"F-":["толстую кожу","толстой кожи"]};
+const EVID=lines2(`
+T-|никуда не спешит и вам не советует|скажет «сейчас», и это надолго|сначала чай, потом всё остальное
+T+|срывается с места раньше, чем вопрос закончен|уже в куртке|не умеет ждать, даже пока грузится страница
+W-|жалеть никого не будет|скажет как есть, а салфетки ищите сами|тёплые слова выдаёт по праздникам
+W+|не может пройти мимо, если кому-то нужно|отдаст последнее и спросит, не мало ли|накормит, укроет и спасёт, даже если не просили
+B-|легко живёт без отчётов, где и с кем|исчезает без предупреждения|ни к чему не привязывается, даже к планам
+B+|держится за своих двумя руками|помнит всё, что вас связывает|своих не бросает и не отпускает
+A-|никому ничего не доказывает, особенно лёжа|уступит, лишь бы не вставать|в гонках не участвует принципиально
+A+|не остановится, пока не выйдет по-своему|второе место не считает местом|жмёт до конца, даже когда все разошлись
+R-|сначала делает, потом узнаёт зачем|решает сердцем, а считает потом|на вопрос «а подумать?» отвечает «зачем?»
+R+|всё уже посчитано, включая вас|видит на три хода вперёд|проверит дважды и найдёт подвох
+S-|заговорит даже со столбом, и столб ответит|без людей начинает вянуть|через пять минут знает всех вокруг
+S+|люди хороши, но лучше по одному и недолго|батарейка на общение маленькая|тишину любит больше, чем новости
+O-|вещи живут своей жизнью|ключи, носки и планы в вечном поиске|порядок видит только в кино
+O+|всё лежит на месте, даже мысли|список уже готов, и там есть пункт про вас|помнит, что, где и во сколько
+H-|шутки проверяет на достоверность|серьёзное лицо держит до последнего|спросит, что именно было смешно
+H+|шутит раньше, чем думает|из любой беды сделает номер|смешно будет даже там, где нельзя
+M-|заранее знает, что всё плохо|в хорошую погоду ждёт дождя|радуется осторожно и ненадолго
+M+|хорошее настроение без видимых причин|найдёт плюс даже в потопе|светится, и это не лампа
+C-|уже представляет пять худших вариантов|вздрагивает от уведомлений|спокойствие ушло и не вернулось
+C+|пульс не меняется даже на пожаре|спокойствие можно разливать по бутылкам|сначала доест, потом будет паниковать
+I-|верит только в то, что можно потрогать|драконов нет, вопрос закрыт|работает, и хорошо, фантазии ни к чему
+I+|в голове три вселенные и кот|придумает то, чего не просили|видит драконов там, где другие видят шкаф
+F-|намёков не замечает, обид тоже|чужие вздохи пролетают мимо|чтобы дошло, нужен плакат
+F+|слышит даже то, о чём вы молчите|чувствует всё, иногда с запасом|по одной точке понимает настроение
+`);
+function lines2(t){return Object.fromEntries(t.trim().split("\n").map(l=>{const [k,...x]=l.split("|");return[k,x]}))}
+// если сайт не понял слово, он честно переспросит
+const QMEAN=[["Смелость","C+T+"],["Доброта","W+F+"],["Порядок","O+"],["Хитрость","R+W-"],["Юмор","H+"],["Общительность","S-"],["Упрямство","A+"],["Лень","A-T-"],["Невезение","O-C-"],["Безумие","I+R-"]];
+
+const qnorm=s=>String(s).toLowerCase().replace(/ё/g,"е").replace(/[^а-яa-z0-9 -]/g," ").replace(/\s+/g," ").trim(),flip=k=>k.replace(/[+-]/g,c=>c==="+"?"-":"+"),polesIn=k=>k.match(/../g)||[];
+const LEXI=LEX.flatMap(e=>e.s.map(s=>s.endsWith("=")?{e,s:s.slice(0,-1),x:1}:{e,s})).map(o=>({...o,s:qnorm(o.s)}));
+// все вопросы, которые мы написали сами: по ним сайт узнаёт похожие
+const KB=(()=>{let M=null;return()=>{if(M)return M;const L=[...DAILY.map(([k,q])=>({k,q})),...WHO.flat().map(([k,q])=>({k,q})),...TOPICS.map(t=>({k:t[3],q:t[1],t}))].map(o=>({...o,n:qnorm(o.q),w:stems(o.q)})),df={};L.forEach(o=>o.w.forEach(w=>df[w]=(df[w]||0)+1));return M={L,df}}})();
+const STOP=new Set("кто кому кого кем чей из нас вас вам нам нами вами меня мне мной тебя тебе тобой ты я мы вы он она они что это как так и а но или на в во с со к ко от до для по за при без над под об о у бы же ли не ни уже еще все всех всем всего всегда самый самая первым скажет будет может даже потом если когда где пока чтобы".split(" "));
+function stems(q){return[...new Set(qnorm(q).split(" ").filter(w=>w.length>2&&!STOP.has(w)).map(w=>w.slice(0,5)))]}
+function alike(q,skip){
+  const {L,df}=KB(),W=stems(q),v=w=>Math.log(1+L.length/((df[w]||0)+.5));if(!W.length)return null;let best=null,bs=0;const all=W.reduce((s,w)=>s+v(w),0);
+  for(const o of L){if(o.n===skip)continue;const hit=o.w.filter(w=>W.includes(w));if(!hit.length)continue;const h=hit.reduce((s,w)=>s+v(w),0),s=h/Math.sqrt(all*o.w.reduce((s,w)=>s+v(w),0));if(s>bs){bs=s;best=o}}
+  return bs>.62&&(best.w.length<2||best.w.filter(w=>W.includes(w)).length>1)?best:null;
+}
+// какие черты нужны для этих слов: {k:"O+W+", n:["еда"], d:дело?, src}
+function senseOf(q,self){
+  const n=qnorm(q).replace(/-/g," "),T=n.split(" ");
+  const ex=!self&&KB().L.find(o=>o.n===qnorm(q));
+  let H=[];T.forEach((w,i)=>{let b=null;for(const o of LEXI)if(o.x?w===o.s:w.startsWith(o.s))if(!b||o.s.length>b.o.s.length)b={o,i};if(b)H.push(b)});
+  const strongH=H.filter(h=>!h.o.e.w),all=/(меньше|хуже|реже) всех|последн\S+ кто|никогда|ни разу|вряд ли/.test(n);if(strongH.length)H=strongH;
+  const seen=new Set();H=H.filter(h=>!seen.has(h.o.e)&&seen.add(h.o.e)).slice(0,2);
+  // «первым облысеет»: слово «первым» само по себе ничего не объясняет
+  if(!strongH.length&&H.length&&/^(скорость|медл)/.test(H[0].o.e.n)&&stems(q).length>(STOP.has(T[H[0].i])?0:1)&&!ex&&!alike(q,self&&qnorm(q)))return null;
+  const near=ex||(!H.length||H[0].o.e.w)&&alike(q,self&&qnorm(q));
+  if(near)return{k:near.k,n:H.length?H.map(h=>h.o.e.n):[],d:!!(near.t&&!near.t[2])||H.some(h=>h.o.e.d)&&!!near.t,src:ex?"наш":"похож",as:ex?null:near.q,t:near.t&&ex?near.t:null,word:H[0]&&T[H[0].i]};
+  if(!H.length)return null;
+  const out=[],ax=new Set();for(const h of H.map(h=>h)){const neg=all||T.slice(Math.max(0,h.i-3),h.i).some((w,j,a)=>w==="не"||w==="без"||w==="нельзя"),k=neg?flip(h.o.e.k):h.o.e.k;for(const p of polesIn(k).slice(0,h===H[0]?3:1))if(!ax.has(p[0])&&out.length<3){ax.add(p[0]);out.push(p)}}
+  return{k:out.join(""),n:H.map(h=>h.o.e.n),d:H[0].o.e.d&&!all,src:"слово",word:T[H[0].i]};
+}
+// ——— комната «Спроси о вас»: свой вопрос, разбор по характерам, ответы друзей ———
+// вопросы компании и ответы на них: последнее известное показываем сразу, свежее подгружаем
+const Play={
+  get:id=>mem.get("aew_ask_"+id,{l:{},a:{}}),
+  async load(id){const [l,a]=await Promise.all([Cloud.safe(()=>Cloud.notes(id)),Cloud.safe(()=>Cloud.answers(id))]),x={l:l||{},a:a||{}};mem.set("aew_ask_"+id,x);return x},
+  log:(x,ms)=>Object.entries(x.l||{}).filter(([,r])=>r&&typeof r.q==="string"&&/^[wyop]$/.test(r.k)&&ms.some(m=>"s"+m.slot===r.b)&&(r.k!=="w"||byUid(ms,r.w))).map(([id,r])=>({...r,id})).sort((a,b)=>b.t-a.t),
+  // кто как ответил: {from, v}
+  votes:(x,k,ms)=>Object.entries(x.a&&x.a[k]||{}).map(([s,v])=>({from:ms.find(m=>"s"+m.slot===s),v})).filter(r=>r.from),
+  asker:(r,ms)=>ms.find(m=>"s"+m.slot===r.b),
+  // вопросы друзей, на которые человек ещё не ответил
+  waiting(x,ms,mine){if(!mine)return[];const s="s"+mine.slot;return Play.log(x,ms).filter(r=>r.b!==s&&Date.now()-r.t<14*864e5&&!(x.a&&x.a[r.id]||{})[s])}
+};
+const NOM={"доброту":"доброта","прямоту":"прямота","фантазию":"фантазия","толстую кожу":"толстая кожа","трезвость взгляда":"трезвость"},poleN=p=>NOM[POLE[p][0]]||POLE[p][0];
+const markOf=(m,p)=>lim(Math.round(50+m.z[AX.indexOf(p[0])]*(p[1]==="+"?26:-26)),2,98);
+const WHOS=/^(кто|кого|кому|кем|ком|чей|чья|чье|чьи|чью)$/,OTHER=/^(что|чего|чему|чем|куда|где|откуда|когда|почему|зачем|как|какой|какая|какое|какие|какую|сколько)$/,MY=/^(я|мне|меня|мной|мой|моя|мое|мои|мою|моего|моей|моих)$/;
+const named=(T,m)=>{const n=qnorm(m.name||"").split(" ")[0];if(n.length<2)return false;const c=n.replace(/[аяйьоеиыю]$/,"");return T.some(w=>w===n||c.length>1&&w.startsWith(c)&&w.length<=c.length+3&&/^(а|у|е|ы|и|я|ю|ой|ей|ом|ем|й|ь|о)?$/.test(w.slice(c.length)))};
+const modeIn=n=>/влюб|люб|поцел|встреча|жен|замуж|свадь|роман|пара|парой|нрав|ребен|свидан/.test(n)?"love":/работ|бизнес|проект|фирм|стартап|дело/.test(n)?"work":/жить|ужив|сосед|квартир|съед|съех/.test(n)?"flat":"friend";
+// что спросили: w кто, p про двоих, o одно из двух, y да или нет, ? не умеем
+function readQ(raw,ms,me,x){
+  const q=textOk(raw,80).replace(/[?!.\s]+$/,""),n=qnorm(q),T=n.split(/[ -]/),N0=ms.filter(m=>named(T,m)),my=me&&T.some(w=>MY.test(w)),s=x?{k:x,n:[],src:"сам"}:senseOf(q);
+  if(q.length<3)return{t:"-",q};
+  if(T.some(w=>WHOS.test(w))){
+    let pool=N0.length>1&&T.some(w=>w==="из"||w==="или")?N0:ms.filter(m=>!N0.includes(m)&&!(my&&!N0.length&&m===me));if(pool.length<2)pool=ms.length>1&&pool.length?pool:ms;
+    const to=N0.length===1?N0[0]:my?me:null;
+    if(!x&&to&&(/нрав|подход|подой|влюб|любит|дружит|пара/.test(n)||T.includes("кем")))return{t:"w",q,pool:pool.filter(m=>m!==to),to,m:modeIn(n),s:s||{k:"",n:[]}};
+    return s?{t:"w",q,pool,s}:{t:"w",q,pool,ask:1};
+  }
+  if(T.includes("или")){
+    if(N0.length>1)return s?{t:"w",q,pool:N0,s}:{t:"w",q,pool:N0,ask:1};
+    const P=q.split(/\s+или\s+|,/i).map(v=>v.trim()).filter(Boolean).slice(0,4),L=P.map((t,i)=>{const w=t.split(" ");return{t:cap1(i?w.slice(0,3).join(" "):w.slice(-Math.min(w.length,w.length>3?1:3)).join(" ")),s:senseOf(t)}});
+    return L.filter(o=>o.s).length>1?{t:"o",q,L:L.filter(o=>o.s)}:{t:"?",q,why:"or"};
+  }
+  if(N0.length===2)return{t:"p",q,a:N0[0],b:N0[1],m:modeIn(n)};
+  if(N0.length===1&&my&&N0[0]!==me)return{t:"p",q,a:me,b:N0[0],m:modeIn(n)};
+  if(OTHER.test(T[0])||T[0].length<4&&OTHER.test(T[1]||""))return{t:"?",q,why:T.find(w=>OTHER.test(w))};
+  const one=N0[0]||(T.includes("я")||T.includes("мне")?me:null);
+  return s?{t:"y",q,one,s}:{t:"y",q,one,ask:1};
+}
+// сам расчёт: всё, что показываем, складывается из этих чисел
+function solve(r,ms,L,t=Date.now()){
+  if(r.t==="p"){const v=modePct(r.m,r.a,r.b);return{v,w:v>=50?1:2}}
+  if(r.t==="o"){
+    const R=ms.map(m=>{const v=r.L.map(o=>Math.round(mean(polesIn(o.s.k).map(p=>markOf(m,p)))));return{m,v,i:v.indexOf(Math.max(...v))}}),n=r.L.map((o,i)=>R.filter(q=>q.i===i).length),s=r.L.map((o,i)=>mean(R.map(q=>q.v[i])));
+    return{R,n,w:1+[...n.keys()].sort((a,b)=>n[b]-n[a]||s[b]-s[a])[0]};
+  }
+  const P=polesIn(r.s.k),th=themeOf(r.s);
+  // дела идут по очереди: кому уже досталось, у того шансы меньше
+  const past=r.t==="w"&&r.s.d&&th?L.filter(e=>e.k==="w"&&e.t<t-288e5&&t-e.t<21*864e5&&themeOf(senseOf(e.q))===th).slice(0,2):[];
+  const R=(r.t==="w"?r.pool:r.one?[r.one]:ms).map(m=>{const M=r.to?[{v:modePct(r.m,r.to,m)}]:P.map(p=>({p,v:markOf(m,p)})),raw=mean(M.map(o=>o.v)),pen=past.reduce((s,e,i)=>s+(e.w===m.uid?i?15:30:0),0);return{m,M,pen,raw,v:Math.max(1,Math.round(raw)-pen),x:raw-pen}}).sort((a,b)=>b.x-a.x||a.m.uid-b.m.uid);
+  if(r.t==="w")return{R,w:R[0].m.uid,past:past.length};
+  const v=Math.round(mean(R.map(q=>q.v)));return{R,v,w:v>=50?1:2};
+}
+const themeOf=s=>s?s.n[0]||s.as||s.t&&s.t[1]||"":"";
+const evid=(m,p,k)=>EVID[p][mixOf(k+m.uid+p)%3];
+const YES=[[72,"Да. Даже не сомневайтесь"],[56,"Скорее да"],[45,"Пятьдесят на пятьдесят"],[29,"Скорее нет"],[0,"Нет. Но смешно, что вы спросили"]],yesOf=v=>YES.find(y=>v>=y[0])[1];
+
+// ——— ответ словами ———
+function verdictOf(r,S,ms){
+  const K=r.q,ctx={img:null,head:null,why:[],num:""};
+  if(r.t==="w"){
+    const [A,B]=S.R,Z=S.R[S.R.length-1],top=[...A.M].filter(o=>o.p).sort((a,b)=>b.v-a.v),T=r.s.t;
+    ctx.img=A.m;ctx.num=A.v+"%";ctx.head=T?tell(T[4],A.m):[who(A.m)];
+    if(r.to){ctx.why.push(`${who(A.m)} и ${who(r.to)}: ${A.v}% ${{love:"как пара",work:"как коллеги",flat:"как соседи",friend:"как друзья"}[r.m]}. Больше ни с кем столько нет.`);if(B)ctx.why.push(`Дальше ${who(B.m)}, ${B.v}%.${Z!==B?` Хуже всего ${who(Z.m)}, ${Z.v}%.`:""}`);return ctx}
+    if(T)ctx.why.push(T[A.raw>=50?5:6][mixOf(K+A.m.uid)%T[A.raw>=50?5:6].length]);
+    if(top[0].v>=50)ctx.why.push(cap1(evid(A.m,top[0].p,K))+"."+(top[1]&&top[1].v>=58&&!T?" "+cap1(evid(A.m,top[1].p,K))+".":""));else ctx.why.push("По характеру это никто из вас. Но остальные подходят ещё меньше.");
+    if(A.pen)ctx.why.push("Уже досталось в прошлый раз, но остальные подходят ещё меньше.");
+    if(B){const lack=[...B.M].map((o,i)=>[A.M[i].v-o.v,o.p]).sort((a,b)=>b[0]-a[0])[0];ctx.why.push(B.pen?`Могло достаться другому, но ${who(B.m)} отдыхает: в прошлый раз уже было.`:A.v-B.v<4?`${who(B.m)} дышит в спину: ${B.v}%.`:`Следом ${who(B.m)}, ${B.v}%: не хватило ${POLE[lack[1]][1]}.`)}
+    if(Z!==B&&Z!==A&&!Z.pen){const lo=[...Z.M].sort((a,b)=>a.v-b.v)[0];if(lo.v<45)ctx.why.push(`Точно не ${who(Z.m)}: ${evid(Z.m,flip(lo.p),K)}.`)}
+    return ctx;
+  }
+  if(r.t==="p"){ctx.pair=[r.a,r.b];ctx.num=S.v+"%";ctx.head=[yesOf(S.v)];ctx.why.push(`${who(r.a)} и ${who(r.b)}: ${S.v}% ${{love:"как пара",work:"как коллеги",flat:"как соседи",friend:"как друзья"}[r.m]}.`);return ctx}
+  if(r.t==="o"){const n=S.n[S.w-1];ctx.head=[r.L[S.w-1].t];ctx.num=`${n} из ${ms.length}`;ctx.why.push(n===ms.length?"Все за одно. Запишите дату, такое бывает редко.":n*2>ms.length?"Большинство по характеру за это. Остальные поворчат и поедут.":"Голоса почти поровну. Спор будет красивым.");return ctx}
+  ctx.num=S.v+"%";ctx.head=[yesOf(S.v)];const A=S.R[0],Z=S.R[S.R.length-1];
+  if(r.one){ctx.img=r.one;const m=[...A.M].sort((a,b)=>Math.abs(b.v-50)-Math.abs(a.v-50))[0];ctx.why.push(`${who(r.one)}: ${evid(r.one,m.v>=50?m.p:flip(m.p),K)}.`);return ctx}
+  const best=o=>[...o.M].sort((a,b)=>b.v-a.v)[0],worst=o=>[...o.M].sort((a,b)=>a.v-b.v)[0];
+  if(A.v>=50)ctx.why.push(`Больше всех за: ${who(A.m)}, потому что ${evid(A.m,best(A).p,K)}.`);if(Z!==A&&Z.v<50)ctx.why.push(`Против: ${who(Z.m)}, потому что ${evid(Z.m,flip(worst(Z).p),K)}.`);if(!ctx.why.length)ctx.why.push("Никто не горит желанием, но и против никто не выступит.");
+  return ctx;
+}
+const howBox=(r,S)=>{
+  if(r.t==="p")return whyBox(r.m,r.a,r.b);
+  const row=(m,t,v)=>el("div",{},pic(ent(m)),el("p",{},el("b",{},who(m)),el("small",{},t)),el("b",{},v)),mk=o=>o.M.map(q=>q.p?`${poleN(q.p)} ${q.v}`:`связь ${q.v}`).join(", ");
+  return el("details",{className:"whyp how"},el("summary",{},"Как сайт это посчитал"),el("div",{},
+    el("p",{className:"note"},r.t==="o"?"У каждого варианта свои черты. Каждый человек выбирает то, что ближе его характеру.":r.to?"Сайт взял ваши проценты для двоих и сравнил.":(themeOf(r.s)&&r.s.src!=="похож"?`Тема вопроса: ${r.s.n.join(", ")||"наш вопрос"}. `:r.s.as?`Это похоже на «${r.s.as}?». `:"")+`Черты: ${polesIn(r.s.k).map(poleN).join(", ")}. Итог это среднее по ним.`),
+    el("div",{className:"hows"},r.t==="o"?S.R.map(q=>row(q.m,r.L.map((o,i)=>`${low(o.t)} ${q.v[i]}`).join(", "),r.L[q.i].t)):S.R.map(q=>row(q.m,mk(q)+(q.pen?`. Уже было: −${q.pen}`:""),q.v+"%")))));
+};
+
+// ——— сама комната ———
+let askNext=null,racing=0;
+const IDEA2=["Море или горы","Остаться дома или в бар","Пицца или суши","Кино или концерт","Дача или ресторан","Лес или город","Поезд или самолёт"],IDEA1=["{A} сохранит секрет","{A} придёт вовремя","{A} выживет на необитаемом острове","{A} сдастся в споре","{A} станет знаменитостью","{A} бросит всё и уедет"],IDEAP=["{A} и {B} уживутся в одной квартире","{A} и {B} откроют бизнес","{A} и {B} были бы парой"];
+function ideas(ms){
+  const R=L=>L[Math.random()*L.length|0],two=[...ms].sort(()=>Math.random()-.5),f=(t,a,b)=>t.replace("{A}",a.name||"").replace("{B}",b&&b.name||""),nm=two.filter(m=>m.name);
+  return[R(TOPICS)[1],R(DAILY)[1],nm.length>1?f(R(IDEAP),nm[0],nm[1]):R(TOPICS)[1],R(DAILY)[1],R(IDEA2),nm.length?f(R(IDEA1),nm[nm.length-1]):R(DAILY)[1],R(DAILY)[1]].filter((x,i,a)=>a.indexOf(x)===i);
+}
+function roomPick(x){
+  const {id,ms,mine}=x;let P=Play.get(id),busy=false,cur=null;const host=el("div",{"aria-live":"polite"}),hist=el("div",{}),out=el("p",{className:"ok mid"});
+  const inp=el("input",{type:"text",maxLength:80,id:"ownq",placeholder:"Кто первым сбежит со свадьбы?",autocomplete:"off",enterKeyHint:"go"}),go=btn("btn main bigbtn","Узнать",()=>ask(inp.value)),chips=el("div",{className:"topics"}),more=btn("link","Другие идеи",()=>fill());
+  inp.addEventListener("keydown",e=>{e.stopPropagation();if(e.key==="Enter"){inp.blur();ask(inp.value)}});
+  const fill=()=>chips.replaceChildren(...ideas(ms).map(t=>el("button",{type:"button",onclick:()=>{if(racing)return;inp.value=t+"?";ask(t)}},t+"?")));
+  const up=()=>{const t=host.getBoundingClientRect().top;if(t<60||t>innerHeight*.55)scrollTo({top:scrollY+t-84,behavior:RM?"auto":"smooth"})};
+  const card=(...k)=>host.replaceChildren(el("div",{className:"qbox"},...k.filter(Boolean)));
+
+  async function ask(raw,x0,redo){
+    if(racing)return;const r=readQ(raw,ms,mine,x0);out.textContent="";
+    if(r.t==="-"){out.textContent="Сначала напиши вопрос.";inp.focus();return}
+    const L=Play.log(P,ms),was=L.find(e=>qnorm(e.q)===qnorm(r.q)&&(!(r.s&&r.s.d)||Date.now()-e.t<288e5));
+    if(was&&!redo){toast("Это уже спрашивали. Характеры с тех пор не изменились.");return open(was)}
+    if(r.t==="?"){card(el("p",{className:"qday"},r.q+"?"),el("p",{className:"big"},r.why==="or"?"Не понимаю, чем эти варианты отличаются. Попробуй проще: «море или горы», «дома или в бар».":`На «${r.why}» не отвечу: я знаю вас, а не всё на свете. Спроси «кто», «да или нет» или дай выбор через «или».`));return up()}
+    if(r.ask||redo===1){
+      card(el("p",{className:"qday"},r.q+"?"),el("p",{className:"big"},redo?"Понял, мимо. Подскажи, что здесь важнее всего?":"Такого слова я не знаю. Подскажи, что здесь важнее всего?"),el("div",{className:"topics wrap"},QMEAN.map(([t,k])=>el("button",{type:"button",onclick:()=>ask(raw,k,redo?2:0)},t)),el("button",{type:"button",onclick:()=>card(el("p",{className:"qday"},r.q+"?"),el("p",{className:"big"},"Тогда честно: не знаю. По характерам на это не ответить."))},"Это не про характер")));return up();
+    }
+    const S=solve(r,ms,L.filter(e=>e!==was));await show(r,S,null,true);
+    if(mine){try{const k=await Cloud.note(id,{b:"s"+mine.slot,q:r.q,k:r.t,w:S.w,...(x0?{x:x0}:{})},was&&was.b==="s"+mine.slot?was.id:null);if(!was)Cloud.add(["c/asks"]).catch(()=>{});P=await Play.load(id);cur=k;if(host.isConnected){past();const e=Play.log(P,ms).find(e=>e.id===k);if(e)foot(e)}}catch(e){if(host.isConnected)out.textContent="Друзья этот вопрос не увидят: нет связи. Ответ всё равно верный."}}
+  }
+  // показать разбор: сначала думает, потом бегут, потом вывод
+  let footer=null;
+  async function show(r,S,e,live){
+    cur=e?e.id:null;const V=verdictOf(r,S,ms),think=el("ul",{className:"think"}),lanes=el("div",{className:"lanes racing"}),res=el("div",{});footer=el("div",{});
+    card(el("p",{className:"qday"},r.q+"?"),live?think:null,live&&S.R&&r.t!=="o"?lanes:null,res,footer);
+    if(live){
+      racing=1;go.disabled=true;up();const on=()=>host.isConnected&&think.isConnected,say=async(t,ms1=750)=>{think.append(el("li",{},t));await wait(RM?60:ms1)};
+      const rows=lanes.isConnected?ms.filter(m=>S.R.some(q=>q.m===m)).map(m=>{const c=ent(m),man=el("span",{className:"man"},el("span",{},pose(c))),t=el("small",{},""),b=el("div",{className:"lane",style:`--k:${c.col}`},el("em",{},el("b",{},who(m)),t),man);return{q:S.R.find(q=>q.m===m),m,b,man,t,x:0}}):[];lanes.replaceChildren(...rows.map(q=>q.b));
+      try{
+        await say(r.t==="p"?`Вопрос про двоих: ${who(r.a)} и ${who(r.b)}.`:r.t==="o"?`Варианты: ${r.L.map(o=>low(o.t)).join(" и ")}.`:r.to?`Смотрю, кто ближе всех: ${who(r.to)} и каждый из вас.`:r.s.src==="сам"?"Понятно, спасибо за подсказку.":r.s.as?`Похоже на «${r.s.as}?».`:`Тема: ${r.s.n.join(" и ")||"знакомая"}.`,900);
+        const st=r.t==="w"||r.t==="y"?S.R[0].M.length:0,W=()=>rows[0].b.clientWidth-rows[0].man.offsetWidth-10,topRaw=Math.max(...rows.map(q=>q.q.raw),1);
+        for(let i=0;i<st&&on();i++){
+          const p=S.R[0].M[i].p;await say(p?`Меряю ${POLE[p][0]}.`:"Сверяю ваши проценты.",150);
+          await Promise.all(rows.map(q=>{const v=q.q.M[i].v,x1=q.x+v/st/topRaw*W()*(r.t==="w"?.94:.9*topRaw/100);q.t.textContent=p?`${poleN(p)} ${v}`:`${v}%`;const a=q.x;q.x=x1;return run(q,a,x1,1150+Math.random()*250)}));
+          await wait(RM?0:260);
+        }
+        if(S.past&&on()){await say("Вспоминаю, кому досталось в прошлый раз.",300);await Promise.all(rows.filter(q=>q.q.pen).map(q=>{const a=q.x;q.x=Math.max(0,a-q.q.pen/topRaw*W()*.94);q.t.textContent=`уже было: −${q.q.pen}`;return run(q,a,q.x,900)}));await wait(RM?0:350)}
+        if(st&&on()){rows.forEach(q=>q.t.textContent=q.q.v+"%");if(r.t==="w"){const a=rows.find(q=>q.m.uid===S.w);await run(a,a.x,W(),420);a.b.classList.add("hit");if(!RM)a.man.firstChild.animate([{transform:"none"},{transform:"translateY(-16px)"},{transform:"none"}],{duration:300,iterations:2})}}
+        else if(on()){await say(r.t==="o"?"Спрашиваю каждый характер, что ему ближе.":"Сверяю, где вы похожи, а где искрит.",900)}
+      }finally{racing=0;go.disabled=false}
+      if(!on())return;think.classList.add("done");lanes.classList.remove("racing");
+    }
+    res.replaceChildren(...[el("div",{className:"verdict"+(V.img||V.pair?"":" solo")},V.img?el("img",{src:`ents/big/${ent(V.img).id}.webp`,alt:""}):V.pair?el("div",{className:"vp"},V.pair.map(m=>pic(ent(m)))):null,el("div",{},el("b",{className:"num"},V.num),el("h3",{},...V.head),...V.why.map(t=>el("p",{},t)))),
+      r.t==="o"?el("div",{className:"votes opts"},r.L.map((o,i)=>el("div",{style:`--k:${i===S.w-1?"var(--acid)":"var(--vio,#a58bff)"};--v:${S.n[i]/ms.length*100}%`},el("div",{},el("p",{},el("b",{},o.t),el("span",{},`${S.n[i]} из ${ms.length}`)),el("i",{}),el("small",{},S.R.filter(q=>q.i===i).map(q=>who(q.m)).join(", ")||"никто"))))):null,howBox(r,S)].filter(Boolean));
+    if(live){const v=res.getBoundingClientRect();burst(v.left+v.width/2,Math.min(innerHeight-120,v.top+60));if(v.bottom>innerHeight)res.firstChild.scrollIntoView({block:"center",behavior:RM?"auto":"smooth"})}
+    foot(e,r,S,V);
+  }
+  const run=(q,a,b,t)=>{const T=v=>`translate3d(${v.toFixed(1)}px,0,0)`;if(RM){q.man.style.transform=T(b);return Promise.resolve()}const hop=q.man.firstChild.animate([{transform:"none"},{transform:"translateY(-9px) rotate(7deg)"},{transform:"none"}],{duration:230+Math.random()*90,iterations:Infinity});return q.man.animate([{transform:T(a)},{transform:T(b)}],{duration:t,fill:"forwards",easing:"cubic-bezier(.3,.1,.4,1)"}).finished.catch(()=>{}).then(()=>hop.cancel())};
+  let last=null;
+  const vName=(r,v)=>r.t==="w"?(m=>m?who(m):"")(byUid(ms,v)):r.t==="o"?(r.L[v-1]||{}).t||"":v===1?"Да":"Нет";
+  function foot(e,r,S,V){
+    if(r)last={r,S,V};else({r,S,V}=last);if(!footer)return;const w=S.w,A=e?Play.votes(P,e.id,ms):[],C=new Map();A.forEach(a=>{const n=vName(r,a.v);if(n)C.set(n,[...(C.get(n)||[]),a.from])});
+    const same=A.filter(a=>a.v===w).length,by=e&&Play.asker(e,ms);
+    footer.replaceChildren(...[C.size?el("div",{className:"sec"},el("h3",{},"А что думаете вы"),el("div",{className:"votes"},[...C].sort((a,b)=>b[1].length-a[1].length).map(([n,L])=>{const m=r.t==="w"&&ms.find(q=>who(q)===n);return el("div",{className:m?"":"nopic",style:`--k:${m?ent(m).col:"var(--cyan)"};--v:${L.length/A.length*100}%`},m?pic(ent(m)):null,el("div",{},el("p",{},el("b",{},n),el("span",{},`${L.length} из ${A.length}`)),el("i",{}),el("small",{},"Так считает: "+L.map(m=>m===mine?"ты":who(m)).join(", "))))})),el("p",{className:"lead2"},same===A.length?"С сайтом согласны все, кто ответил.":!same?"С сайтом никто не согласен. Кто-то здесь ошибается, и это не сайт.":`С сайтом согласны ${same} из ${A.length}.`)):null,
+      e&&mine&&by===mine&&A.length<ms.length-1?el("p",{className:"note mid"},A.length?"Остальные ответят, когда зайдут.":"Вопрос уже у друзей. Сначала они ответят сами, потом увидят, что решил сайт."):null,
+      r.s&&r.s.k&&r.s.src!=="наш"&&r.s.src!=="сам"&&!r.to&&(!e||mine&&by===mine)?el("div",{className:"mid"},btn("link","Не то? Я спрашиваю о другом",()=>{if(!racing)ask(r.q,null,1)})):null,
+      el("div",{className:"row"},btn("btn main","Кинуть в чат",()=>share({title:r.q+"?",text:`«${r.q}?» Сайт посмотрел на наши характеры и отвечает: ${r.t==="w"?who(byUid(ms,w)):r.t==="o"?r.L[w-1].t:V.head[0]}, ${V.num}. Согласны?`,url:Team.link(id)},out)),btn("btn","Новый вопрос",()=>{host.replaceChildren();cur=null;inp.value="";fill();scrollTo({top:0,behavior:RM?"auto":"smooth"});inp.focus({preventScroll:true})}))].filter(Boolean));
+  }
+  // вопрос из истории: чужой сначала спрашивает тебя
+  function open(e){
+    const r=readQ(e.q,ms,Play.asker(e,ms),e.x),a=P.a&&P.a[e.id]||{},me=mine&&"s"+mine.slot;cur=e.id;
+    if(r.t!==e.k||r.ask){card(el("p",{className:"qday"},e.q+"?"),el("p",{className:"big"},"С тех пор компания изменилась, и разбор не сохранился."));return up()}
+    const S=solve(r,ms,Play.log(P,ms).filter(q=>q.t<e.t),e.t);
+    if(mine&&e.b!==me&&!a[me]){
+      const opt=(v,kids,k)=>el("button",{type:"button",style:`--k:${k||"var(--cyan)"}`,onclick:async ev=>{if(busy)return;busy=true;const b=ev.currentTarget,q=b.getBoundingClientRect();b.classList.add("sel");
+        try{await Cloud.answer(id,e.id,mine.slot,v);((P.a=P.a||{})[e.id]=P.a[e.id]||{})[me]=v;mem.set("aew_ask_"+id,P);burst(q.left+q.width/2,q.top+q.height/2);await wait(RM?0:420);if(!host.isConnected)return;await show(r,S,e,false);up();toast(v===S.w?"Ты думаешь так же, как сайт.":"Сайт с тобой не согласен.");past()}catch(er){b.classList.remove("sel");out.textContent=Cloud.trouble(er)}busy=false}},...kids);
+      card(el("p",{className:"mid note"},`${who(Play.asker(e,ms))} спрашивает, ${ago(e.t)}`),el("p",{className:"qday"},e.q+"?"),el("div",{className:"picks"+(r.t==="w"?"":" two")},r.t==="w"?r.pool.map(m=>opt(m.uid,[pic(ent(m)),el("b",{},m===mine?who(m)+" (ты)":who(m))],ent(m).col)):(r.t==="o"?r.L.map(o=>o.t):["Да","Нет"]).map((t,i)=>opt(i+1,[el("b",{className:"bigw"},t)]))),el("p",{className:"note mid"},"Ответь сначала сам. Потом откроется разбор сайта и ответы остальных."));return up();
+    }
+    show(r,S,e,false).then(up);
+  }
+  function past(){
+    const L=Play.log(P,ms),W=new Set(Play.waiting(P,ms,mine).map(e=>e.id)),n=new Map();L.filter(e=>e.k==="w").forEach(e=>n.set(e.w,(n.get(e.w)||0)+1));const t=[...n].sort((a,b)=>b[1]-a[1])[0],ans=e=>{if(W.has(e.id))return"Ответь, и откроется разбор";const r=readQ(e.q,ms,Play.asker(e,ms),e.x);return e.k==="w"?who(byUid(ms,e.w)):r.t==="o"?(r.L[e.w-1]||{}).t:e.w===1?"Да":"Нет"};
+    hist.replaceChildren(...(L.length?[el("div",{className:"sec"},el("h3",{},"Вопросы компании"),t&&t[1]>1?el("p",{className:"note"},`Чаще всего выпадает ${who(byUid(ms,t[0]))}: ${t[1]} ${plural(t[1],"раз","раза","раз")}.`):null,el("div",{className:"qlist"},L.slice(0,12).map(e=>el("button",{type:"button",className:W.has(e.id)?"hot":"",onclick:()=>{if(!racing)open(e)}},pic(ent(Play.asker(e,ms))),el("span",{},el("b",{},e.q+"?"),el("small",{},`${ans(e)}. ${e.b===(mine&&"s"+mine.slot)?"Твой вопрос":"Спрашивает "+who(Play.asker(e,ms))}, ${ago(e.t)}`))))))]:[]));
+  }
+  fill();past();const go0=askNext;askNext=null;
+  const first=()=>{const e=go0&&Play.log(P,ms).find(e=>e.id===go0);if(e)open(e)};if(go0)requestAnimationFrame(first);
+  const sig=()=>JSON.stringify(P),tick=async()=>{try{const s=sig(),n=await Play.load(id);if(host.isConnected&&!busy&&!racing){P=n;if(s!==sig()){past();const e=cur&&Play.log(P,ms).find(e=>e.id===cur);if(e&&footer&&footer.isConnected)foot(e);else if(go0&&!host.firstChild)first()}}}catch(e){}if(host.isConnected)setTimeout(tick,9e3+Math.random()*2e3)};setTimeout(tick,60);
+  return[el("div",{className:"join askin"},el("label",{htmlFor:"ownq"},"Твой вопрос"),inp),el("div",{className:"row"},go,out),chips,el("div",{className:"mid"},more),host,hist];
+}
+
+// ——— что нового: только то, что сделали друзья ———
+// снимок компании с прошлого визита; новое держится, пока человек не уйдёт хотя бы на двадцать минут
+const Snap={
+  key:id=>"aew_snap_"+id,
+  read(id,ms,P){const s=mem.get(Snap.key(id),null),now={t:Date.now(),h:Object.fromEntries(ms.map(m=>[m.uid,m.h])),a:Object.fromEntries(Object.entries(P.a||{}).map(([k,v])=>[k,Object.keys(v).length]))};
+    if(!s){mem.set(Snap.key(id),{old:now,cur:now});return null}
+    if(Date.now()-s.cur.t>12e5)s.old=s.cur;mem.set(Snap.key(id),{old:s.old,cur:now});return s.old}
+};
+function newsOf(x,P){
+  const {id,ms,mine}=x;if(!mine)return[];const o=Snap.read(id,ms,P),me="s"+mine.slot,L=Play.log(P,ms),R=[],others=r=>Play.votes(P,r.id,ms).filter(v=>v.from!==mine);
+  const see=k=>()=>{askNext=k;openRoom(id,"pick")};
+  Play.waiting(P,ms,mine).slice(0,2).forEach(e=>{const a=Play.asker(e,ms);R.push({hot:1,m:[a],t:`${who(a)} спрашивает: «${e.q}?»`,s:"Ответь и узнай, что решил сайт",on:see(e.id)})});
+  if(!o)return R;
+  L.filter(e=>e.b===me).forEach(e=>{const V=others(e),n=V.length-(o.a[e.id]||0);if(n>0){const k=V.filter(v=>v.v===e.w).length;R.push({m:V.slice(0,2).map(v=>v.from),t:`На твой вопрос ${V.length>1?"ответили":"есть ответ"}: ${V.map(v=>who(v.from)).slice(0,3).join(", ")}`,s:`«${e.q}?» С сайтом согласны ${k} из ${V.length}`,on:see(e.id)})}});
+  L.filter(e=>e.b!==me&&e.k==="w"&&e.t>o.t&&e.w===mine.uid&&(P.a[e.id]||{})[me]).slice(0,1).forEach(e=>R.push({m:[mine],t:`«${e.q}?» Сайт выбрал тебя`,s:"Посмотри почему",on:see(e.id)}));
+  const nw=ms.filter(m=>m!==mine&&!(m.uid in o.h));
+  nw.slice(0,2).forEach(m=>{const p=[...x.fit.pairs].filter(p=>p.a===m||p.b===m).sort((a,b)=>a.total-b.total),q=mixOf(id+m.uid)%2?p[0]:p[p.length-1],b=q.a===m?q.b:q.a;R.push({m:[m],t:`${who(m)} теперь с вами`,s:`Самое интересное: ${b===mine?"с тобой":who(b)+" и "+who(m)}, ${q.total}%`,on:()=>x.box.pair(q)})});
+  ms.filter(m=>m!==mine&&m.uid in o.h&&o.h[m.uid]!==m.h&&CHARS[o.h[m.uid]]).slice(0,1).forEach(m=>R.push({m:[m],t:`${who(m)}: новая сущность`,s:`Было: ${CHARS[o.h[m.uid]].n}. Стало: ${ent(m).n}`,on:()=>openRoom(id,"who")}));
+  const lv=LEVELS.filter(l=>ms.length>=l[0]&&Object.keys(o.h).length<l[0]).pop();if(lv&&lv[0]>2)R.push({i:"hero",t:`Вас уже ${ms.length}, открылось новое`,s:[...winsOf(id,ms.length).on.slice(winsOf(id,Object.keys(o.h).length).on.length).map(k=>WINS[k].t),lv[2]].filter(Boolean).join(", "),on:()=>document.querySelector(".doors .spec")?.scrollIntoView({behavior:RM?"auto":"smooth",block:"center"})});
+  const wkOf=t=>Math.floor(((t+108e5)/864e5+3)/7);if(wkOf(o.t)<wkOf(Date.now())){const W=winsOf(id,ms.length).on.map(k=>WINS[k].t);R.push({i:"film",t:"Окна компании сменились",s:W.slice(0,3).join(", "),on:()=>document.querySelector(".doors .spec")?.scrollIntoView({behavior:RM?"auto":"smooth",block:"center"})})}
+  return R.slice(0,4);
+}
+const newsBox=(x,P)=>{const L=newsOf(x,P);return x.mine&&L.length?[el("h3",{className:"doorh"},"Что нового"),...L.map(r=>el("button",{type:"button",className:"news"+(r.hot?" hot":""),onclick:r.on},r.m?el("span",{className:"npic"},r.m.map(m=>pic(ent(m)))):ico(r.i),el("span",{},el("b",{},r.t),el("small",{},r.s))))]:[]};
+// ——— комнаты компании: двор и шесть дверей, за каждой одно дело ———
+const roomOf=()=>new URLSearchParams(location.search).get("go"),openRoom=(id,k)=>{nav(`?t=${id}&go=${k}`);group(id)};
+const TI={ask:'<path d="M4 5h24v17H15l-7 6v-6H4z"/><path d="M12.500 11.500a3.500 3 0 1 1 4.500 3c-1 .4-1 1-1 1.800M16 19v.4"/>',pick:'<path d="M5 27V5M5 6h20l-5 5 5 5H5"/><path d="M11 27h16"/>',sky:'<circle cx="12" cy="12" r="5"/><path d="M12 2.500v2M2.500 12h2M5.300 5.300l1.500 1.500M18.700 5.300l-1.500 1.500"/><path d="M11 27h13a5 5 0 0 0 .6-10A7 7 0 0 0 12 19a4 4 0 0 0-1 8z"/>',ties:'<circle cx="7" cy="8" r="4"/><circle cx="25" cy="10" r="4"/><circle cx="15" cy="25" r="4"/><path d="M11 8.500l10 1M9 11.500l4.500 10M23 13.500l-5.500 8.500"/>',scen:'<path d="M4 12h24v15H4zM4 12l22-7 1.500 4.500L12 12M10 10.300l3-4.300M17 8.200l3-4.300"/>',eye:'<path d="M3 16c4-7 8.500-10 13-10s9 3 13 10c-4 7-8.500 10-13 10S7 23 3 16z"/><circle cx="16" cy="16" r="4.500"/>',who:'<path d="M9 4h14v8a7 7 0 0 1-14 0zM9 6H4c0 5 2 7 5.500 7.500M23 6h5c0 5-2 7-5.500 7.500M16 19v5M10 28h12"/>'};
+const ico=k=>{const s=el("i",{className:"ti"});s.innerHTML=`<svg viewBox="0 0 32 32" aria-hidden="true">${TI[k]}</svg>`;return s};
+const byUid=(ms,u)=>ms.find(m=>m.uid===u),textOk=(s,n=60)=>String(s||"").replace(/[<>{}\u0000-\u001f\u202a-\u202e]/g,"").replace(/\s+/g," ").trim().slice(0,n);
+
+// короткий салют из звёзд и осколков
+function burst(x,y,n=16){
+  if(RM)return;const C=["#d7ff3e","#ff4c9a","#56e4ff","#ffd23e"];
+  for(let i=0;i<n;i++){const p=el("i",{className:"bit",style:`left:${x}px;top:${y}px;background:${C[i%4]}`}),a=i/n*6.283+Math.random()*.4,r=70+Math.random()*130;document.body.append(p);
+    p.animate([{transform:"translate(-50%,-50%) scale(.2)",opacity:1},{transform:`translate(${Math.cos(a)*r}px,${Math.sin(a)*r-40}px) rotate(${r*3}deg) scale(1)`,opacity:1,offset:.6},{transform:`translate(${Math.cos(a)*r*1.15}px,${Math.sin(a)*r+90}px) rotate(${r*5}deg) scale(.6)`,opacity:0}],{duration:900+Math.random()*500,easing:"cubic-bezier(.15,.7,.4,1)"}).finished.catch(()=>{}).then(()=>p.remove())}
+}
+const pose=(c,f=0)=>el("i",{className:"pose",style:`background-image:url(ents/pose/${c.id}.webp);background-position:${f*50}% 0`});
+
+function roomView(x,r){
+  const back=btn("link back","Назад во двор",()=>openGroup(x.id));
+  return[back,el("h2",{className:"rh"},r.t),r.s?el("p",{className:"rs"},r.s):null,...r.go(x).flat(),el("div",{className:"foot",style:"margin-top:26px"},btn("link","Во двор",()=>openGroup(x.id)),x.mine?btn("link","Мои компании",companies):null)];
+}
+
+// ——— прогноз ———
+function roomSky(x){
+  const {id,ms,fit,box}=x,F=forecast(id,ms,fit),N1=forecast(id,ms,fit,today()+1),out=el("p",{className:"ok mid","aria-live":"polite"});
+  const card=(k,t,body,kids,on)=>el(on?"button":"div",{type:"button",className:"fc",style:`--k:${k}`,onclick:on||null},el("div",{className:"fp"},kids),el("div",{},el("small",{},t),el("p",{},body)));
+  return[el("div",{className:"skyh"},ico("sky"),el("div",{},el("h3",{},F.sky[0]),el("p",{},F.sky[1]))),
+    el("div",{className:"fcs"},
+      card("#ff5a4a","Где заискрит",[...tell(F.rift.t,F.rift.A,F.rift.B),el("em",{},F.rift.calm)],[pic(ent(F.rift.A)),pic(ent(F.rift.B))],()=>box.pair(F.rift.p)),
+      card("var(--acid)","Герой дня",tell(F.hero.t,F.hero.A),[pic(ent(F.hero.A))]),
+      card("var(--cyan)","Идея для двоих",tell(F.dare.t,F.dare.A,F.dare.B),[pic(ent(F.dare.A)),pic(ent(F.dare.B))])),
+    el("div",{className:"row"},btn("btn main","Кинуть прогноз в чат",()=>{const t=(s,a,b)=>s.replaceAll("{A}",who(a)).replaceAll("{B}",b?who(b):"");share({title:"Прогноз на день",text:`${F.sky[0]}. ${t(F.rift.t,F.rift.A,F.rift.B)} ${t(F.hero.t,F.hero.A)} Идея: ${t(F.dare.t,F.dare.A,F.dare.B)}`,url:Team.link(id)},out)}),out),
+    el("p",{className:"note mid",style:"margin-top:12px"},`Завтра обещают: ${low(N1.sky[0])}.`)];
+}
+const ROOMS={
+  pick:{t:"Спроси о вас",s:"Про всех, про двоих или про одного. Сайт смотрит на характеры, а не бросает монетку.",go:roomPick},
+  sky:{t:"Прогноз на день",go:roomSky},
+  ties:{t:"Кто с кем",s:"Процент значит, сколько случайных пар из ста подходят друг другу хуже. 50% это обычные люди, а не плохие друзья.",go:x=>x.ms.length>2?[el("p",{className:"lead2"},"Связь всей компании ",el("b",{},x.fit.total+"%"),`: это среднее ваших пар, всего их ${x.fit.pairs.length}.`),...x.box.ties()]:[pairView(x.ms[0],x.ms[1],x.fit.pairs[0])]},
+  scen:{t:"Если вместе",s:"Восемь историй про вашу компанию. У каждой свой шанс не закончиться плохо. В понедельник будут другие.",go:x=>x.box.scen()},
+  who:{t:"Кто есть кто",go:x=>x.box.who()}
+};
+// ——— вторая часть: окна для двоих и особые окна, свои у каждой компании ———
+// округляем так, чтобы сумма точно сошлась
+const toSum=(a,S)=>{const f=a.map(Math.floor);let d=Math.round(S-f.reduce((x,y)=>x+y,0));a.map((x,i)=>[x-f[i],i]).sort((x,y)=>y[0]-x[0]).forEach(([,i])=>{if(d>0){f[i]++;d--}});return f};
+const hundred=C=>toSum(C.map(x=>x*100),100);
+// каждому своя яркая черта: сначала те, которых в этом окне ещё не было
+const polesFor=(ms,k)=>{const n=new Map(),out=new Map();ordM(ms,k).forEach(m=>{const L=strong(m.z).slice(0,6).map((i,q)=>{const p=2*i+(m.z[i]>0?1:0);return[(n.get(p)||0)*3+(Math.abs(m.z[i])<.35?4:0)+q*.5+(mixOf(k+m.uid+i)%100)/80,p]}).sort((a,b)=>a[0]-b[0]);n.set(L[0][1],(n.get(L[0][1])||0)+1);out.set(m,L[0][1])});return out};
+const wk=()=>"w"+weekNo();
+const sendRow=(x,title,text,label="Показать друзьям")=>{const out=el("p",{className:"ok mid","aria-live":"polite"});return el("div",{className:"row"},btn("btn main",label,()=>share({title,text:typeof text==="function"?text():text,url:x.id?Team.link(x.id):BASE},out)),out)};
+const said=(t,a,b)=>t.replaceAll("{A}",who(a)).replaceAll("{B}",b?who(b):"");
+const face=(m,s)=>el("div",{className:"facep",style:`--k:${ent(m).col}`},pic(ent(m)),el("b",{},who(m)),s?el("small",{},s):null);
+
+// ——— откуда взялся процент ———
+const AXN=["Скорость","Нежность","Близость","Цели","Расчёт","Гости или тишина","Порядок","Шутки","Настроение","Нервы","Фантазия","Чуткость"];
+function partsOf(k,a,b){
+  if(k!=="friend")return MODES[k].p.map(p=>({t:p[0]==="boss"?"Кто главный":AXN[p[1]],v:p[2]*partV(p,a,b),k:p[0]}));
+  const d=Math.sqrt(HEART.reduce((s,i)=>s+(a.z[i]-b.z[i])**2,0)/6)||.01;
+  return[...HEART.map(i=>({t:AXN[i],v:-2.2*(a.z[i]-b.z[i])**2/d,k:"near"})),...WORK.map(i=>({t:AXN[i],v:6.6*lim((Math.max(a.z[i],b.z[i])+1)/2.3,0,1),k:"top"}))];
+}
+const PWORD={near:["похожи","разные"],both:["хватает обоим","маловато у обоих"],top:["есть на кого опереться","опереться не на кого"],boss:["спорить не о чем","командиров двое"]};
+// начинаем с 50, как у обычной пары, и прибавляем по пунктам: в сумме выходит ровно процент
+function whyPct(k,a,b){
+  const v=modePct(k,a,b),M=PARTM[k],P=partsOf(k,a,b),c=P.map((p,j)=>p.v-M.m[j]),S=c.reduce((x,y)=>x+y,0),need=v-50,s=Math.min(Math.abs(S)>1e-6?lim(need/S,M.k*.3,M.k*1.6):M.k,34/Math.max(...c.map(Math.abs),1e-6)),r=need-s*S,W=M.w.reduce((x,y)=>x+y,0),q=toSum(c.map((x,j)=>x*s+r*M.w[j]/W),need);
+  const G=new Map();P.forEach((p,j)=>{const g=G.get(p.t);if(g)g.n+=q[j];else G.set(p.t,{t:p.t,n:q[j],k:p.k})});
+  return{v,rows:[...G.values()].map(g=>({...g,w:PWORD[g.k][g.n>=0?0:1]})).sort((x,y)=>Math.abs(y.n)-Math.abs(x.n))};
+}
+function whyBox(k,a,b){
+  const {v,rows}=whyPct(k,a,b),top=rows.slice(0,6).filter(r=>r.n),rest=v-50-top.reduce((s,r)=>s+r.n,0),sg=n=>n>0?"+"+n:"−"+Math.abs(n),row=(n,t,w,c="")=>el("div",{className:c},el("b",{},n),el("span",{},t,w?el("small",{},w):null));
+  return el("details",{className:"whyp"},el("summary",{},`Откуда ${v}%`),el("div",{className:"sums"},row("50","Обычная пара","с этого начинают все"),top.map(r=>row(sg(r.n),r.t,r.w,r.n<0?"neg":"")),rest?row(sg(rest),"Остальное","по мелочи",rest<0?"neg":""):null,row(v+"%","Итого","","tot")));
+}
+
+// ——— выбор двоих ———
+function duoPick(x,on,key){
+  const L=x.ms,far=x.fit.pairs,first=()=>{const s=mem.get("aew_duo",{})[x.id],a=s&&byUid(L,s[0]),b=s&&byUid(L,s[1]);if(a&&b)return[a,b];if(x.mine){const p=far.find(p=>p.a===x.mine||p.b===x.mine);return[x.mine,p.a===x.mine?p.b:p.a]}return[far[0].a,far[0].b]};
+  let sel=first();const row=el("div",{className:"duop",role:"group","aria-label":"Выбери двоих"});
+  const draw=()=>{row.replaceChildren(...L.map(m=>el("button",{type:"button","aria-pressed":sel.includes(m),style:`--k:${ent(m).col}`,onclick:()=>{if(sel.includes(m))return;sel=[sel[1],m];if(x.mine&&sel[1]!==x.mine&&!sel.includes(x.mine)&&L.length>2&&key==="me")sel=[x.mine,m];mem.set("aew_duo",{...mem.get("aew_duo",{}),[x.id]:sel.map(q=>q.uid)});draw()}},pic(ent(m)),el("span",{},who(m)))));on(...sel)};
+  return[L.length>2?el("p",{className:"note"},"Нажми на двоих, про кого хочешь узнать."):null,L.length>2?row:null,draw].filter(Boolean);
+}
+const duoHead=(a,b,mid)=>el("div",{className:"vs duo",style:`--a:${ent(a).col};--b:${ent(b).col}`},el("div",{className:"mid"},el("img",{src:`ents/big/${ent(a).id}.webp`,alt:""}),el("b",{},who(a))),mid,el("div",{className:"mid"},el("img",{src:`ents/big/${ent(b).id}.webp`,alt:""}),el("b",{},who(b))));
+
+// ——— досье: сценки, которые подходят именно этим двоим ———
+function dosOf(L,a,b,key){
+  const K=(view.group||"")+pk({a,b})+key,SN=mem.get("aew_dseen",{}),me1=view.group||"-";
+  const R=L.map(d=>{const s=Math.min(sc(a,d.a),sc(b,d.b)),t=d.two?s:Math.min(sc(b,d.a),sc(a,d.b));const o=SN[mixOf(d.x)%99991];return{d,g:Math.max(s,t),s:Math.max(s,t)+(mixOf(K+d.x)%100)/200-(o&&o!==me1?.75:0),A:s>=t?a:b,B:s>=t?b:a}}).sort((x,y)=>y.s-x.s);
+  // одна черта не больше двух раз подряд в шестёрке
+  const out=[],rest=[...R];while(rest.length){const w=out.slice(-(out.length%6)||out.length),n=new Map();if(out.length%6)w.forEach(r=>new Set([r.d.a[0],r.d.b[0]]).forEach(q=>n.set(q,(n.get(q)||0)+1)));let i=rest.findIndex(r=>(n.get(r.d.a[0])||0)<2&&(n.get(r.d.b[0])||0)<2);if(i<0)i=0;out.push(rest.splice(i,1)[0])}
+  return out;
+}
+const HITS=[["Сайт за вами подглядывает","Проверьте шторы."],["Почти всё в точку","Откуда он это знает, лучше не думать."],["Половина правды","Вторая половина ещё случится."],["Вы загадка","Даже для сайта. Это тоже талант."]];
+function dosBox(L,a,b,key,x){
+  const R=dosOf(L,a,b,key),good=R.filter(r=>r.g>.12),N0=Math.max(6,Math.min(18,good.length-good.length%6)),box=el("div",{className:"dos"});let at=0,hit=[];
+  const step=()=>{
+    const i=at%6,r=R[at],no=el("div",{className:"hdots"},[...Array(6)].map((_,q)=>el("i",{className:q<i?"on":""})));
+    const ans=y=>{const S=mem.get("aew_dseen",{}),h=mixOf(r.d.x)%99991;if(!S[h]){S[h]=view.group||"-";mem.set("aew_dseen",S)}if(y)hit.push(r);at++;if(y){const q=card.getBoundingClientRect();burst(q.left+q.width/2,q.top+q.height/2,10)}if(at%6)step();else end()};
+    const card=el("div",{className:"doscard"},el("small",{},`Улика ${i+1} из 6`),el("p",{},tell(r.d.x,r.A,r.B)));
+    box.replaceChildren(no,card,el("div",{className:"yn"},btn("btn main","Было!",()=>ans(1)),btn("btn","Мимо",()=>ans(0))));
+  };
+  const end=()=>{
+    const H=hit.filter(r=>R.indexOf(r)>=at-6),n=H.length,h=HITS[n>5?0:n>3?1:n>1?2:3];mem.set("aew_dos",{...mem.get("aew_dos",{}),[key+pk({a,b})]:n});
+    box.replaceChildren(...[el("div",{className:"doscard done"},el("b",{className:"num"},`${n} из 6`),el("h3",{},h[0]),el("p",{},h[1])),
+      n?el("ul",{className:"wins"},H.map(r=>el("li",{},tell(r.d.x,r.A,r.B)))):null,
+      sendRow(x,"Досье на двоих",()=>`Сайт угадал про нас ${n} из 6. ${n?`Например: «${said(H[0].d.x,H[0].A,H[0].B)}»`:"Мы загадка."} Проверь, что он знает о тебе:`,"Показать другу"),
+      at<N0?el("div",{className:"mid"},btn("link","Ещё шесть улик",step)):null].filter(Boolean));
+  };
+  step();return box;
+}
+function roomDos(x){const h=el("div",{}),P=duoPick(x,(a,b)=>h.replaceChildren(duoHead(a,b,el("b",{className:"plus2"},"+")),dosBox(DOSF,a,b,"f",x)),"me"),go=P.pop();go();return[...P,h]}
+
+// ——— окно для пары ———
+const bestKey=(L,m,k)=>{const R=L.map(l=>[sc(m,l[0]),l]).sort((x,y)=>y[0]-x[0]);return near2(R.slice(0,2),-9,k+m.uid)[1]};
+function tabs2(items){
+  const hold=el("div",{className:"tab"}),b=el("div",{className:"filters"},items.map(([t],i)=>el("button",{type:"button","aria-pressed":false,onclick:()=>go(i)},t)));
+  const go=i=>{[...b.children].forEach((q,j)=>q.setAttribute("aria-pressed",j===i));const t=b.children[i];if(b.isConnected)b.scrollTo({left:t.offsetLeft-b.offsetLeft-b.clientWidth/2+t.offsetWidth/2,behavior:RM?"auto":"smooth"});hold.replaceChildren(...[items[i][1]()].flat().filter(Boolean))};
+  go(0);return[b,hold];
+}
+function coupleBox(a,b,x={}){
+  const K="cp"+pk({a,b}),card=(k,t,...p)=>el("div",{style:`--k:${k}`},el("b",{},t),p.map(q=>el("p",{},q)));
+  const tale=()=>{return[el("ol",{className:"tl love"},TALE.map(([t,V],i)=>{const R=V.flatMap(([k,s])=>[[sc(a,k),s,a,b],[sc(b,k),s,b,a]]).sort((p,q)=>q[0]-p[0]).slice(0,3),r=R[mixOf((view.group||"")+K+i)%R.length];return el("li",{},el("time",{},t),el("p",{},...tell(r[1],r[2],r[3])))})),el("p",{className:"note"},"Всё выдумано из ваших характеров. Если что-то уже случилось, это не мы.")]};
+  const love=()=>{const A=bestKey(LANG,a,K),B=bestKey(LANG,b,K);return[el("div",{className:"facts"},[[a,A],[b,B]].map(([m,l])=>card(ent(m).col,`${who(m)} показывает любовь ${l[1]}`,tell(vr(l[2],K+m.uid),m),l[3]))),el("p",{className:"lead2"},A===B?"Вы говорите о любви на одном языке. Осталось не забывать говорить.":"Языки у вас разные. Любовь есть, но её легко не заметить: смотрите, как другой её показывает.")]};
+  const war=()=>{const A=bestKey(FIGHT,a,K),B=bestKey(FIGHT,b,K);return[el("div",{className:"facts"},[[a,A],[b,B]].map(([m,l])=>card(ent(m).col,`${who(m)} ${l[1]}`,tell(vr(l[2],K+m.uid),m))),card("var(--acid)","Как помириться",vr(PEACE,K)))]};
+  const date=()=>{const S=DATES.map(d=>[Math.min(sc(a,d[0]),sc(b,d[0]))+(mixOf((view.group||"")+K+d[1])%100)/250,d[1]]).sort((p,q)=>q[0]-p[0]).slice(0,8);let i=0;const p=el("p",{className:"qday"}),set=()=>p.textContent=S[i%8][1],Q=some(ASKL,ASKL.length,K+Math.floor(today()/8)),q=Q.slice(today()%8*3,today()%8*3+3);set();return[p,el("div",{className:"mid"},btn("link","Другое свидание",()=>{i++;set()})),el("h3",{className:"tugh"},"Спросите друг друга сегодня"),el("ol",{className:"asks"},q.map(t=>el("li",{},t))),el("p",{className:"note"},"Завтра будут другие три вопроса.")]};
+  return el("div",{className:"couple"},...tabs2([["Ваша история",tale],["Это про вас?",()=>dosBox(DOSL,a,b,"l",x)],["Язык любви",love],["Как ссоритесь",war],["Свидание",date]]));
+}
+function roomLove(x){
+  const h=el("div",{}),P=duoPick(x,(a,b)=>{const v=modePct("love",a,b),F=modeFacts("love",a,b),K=pk({a,b})+"love",n=el("div",{className:"score"},v+"%");n.classList.toggle("bad",v<40);countUp(n,v);
+    h.replaceChildren(duoHead(a,b,n),el("p",{className:"bond"},vr(bond(v,"love"),K)),el("p",{className:"mid note"},rare(v)),whyBox("love",a,b),coupleBox(a,b,x),el("div",{className:"facts"},[["var(--acid)","На чём держится",F.hold,1],["var(--pink)","Обо что сломается",F.crack,2],["var(--cyan)","Правило для двоих",F.rule,3]].map(([k,t,s,i])=>el("div",{style:`--k:${k}`},el("b",{},t),el("p",{},vr(s,K+i))))),
+      sendRow(x,"Если бы мы были парой",()=>`${who(a)} и ${who(b)} как пара: ${v}%. ${vr(bond(v,"love"),K)}. А вы?`))},"me"),go=P.pop();go();return[...P,h];
+}
+
+// ——— «Знаешь друга?» ———
+function roomKnow(x){
+  const {ms,mine,id}=x,h=el("div",{}),L=ms.filter(m=>m!==mine),kk=m=>id+m.uid;
+  const list=()=>{const S=mem.get("aew_know",{});h.replaceChildren(el("div",{className:"picks"},L.map(m=>el("button",{type:"button",style:`--k:${ent(m).col}`,onclick:()=>play(m)},pic(ent(m)),el("b",{},who(m)),el("small",{},S[kk(m)]!=null?`Знаешь на ${S[kk(m)]}%`:"Ещё не проверено")))),el("p",{className:"note mid"},"Верным считается то, что ближе к характеру из теста. Спорить можно, и даже нужно."))};
+  const play=m=>{
+    const ax=strong(m.z).slice(0,8).filter((i,q)=>q<5||Math.abs(m.z[i])>.6).sort(()=>Math.random()-.5).slice(0,5),Q=ax.map(i=>{const k=KNOW.filter(q=>q.i===i);return k[Math.random()*k.length|0]});let i=0,ok=0;
+    const step=()=>{const q=Q[i],R=m.z[q.i]>0?1:0,ord=Math.random()<.5?[0,1]:[1,0],say=el("p",{className:"ok mid","aria-live":"polite"});let done=false;
+      const O=ord.map(o=>el("button",{type:"button",className:"opt",onclick:async e=>{if(done)return;done=true;const b=e.currentTarget,y=o===R;if(y){ok++;const r=b.getBoundingClientRect();burst(r.left+r.width/2,r.top+r.height/2,12)}O.forEach((c,j)=>c.classList.add(ord[j]===R?"yes":"no"));say.textContent=y?["В точку!","Да, это оно.","Так и есть.","Хорошо знаешь!"][Math.random()*4|0]:["А вот и нет.","Удивительно, но нет.","Мимо. Запомни.","Нет. Спроси почему."][Math.random()*4|0];await wait(1150);if(!h.isConnected)return;i++;i<5?step():end()}},q.o[o]));
+      h.replaceChildren(el("div",{className:"hdots"},[...Array(5)].map((_,q)=>el("i",{className:q<i?"on":""}))),el("div",{className:"mid knowp"},pic(ent(m))),el("p",{className:"qday"},tell(q.q,m)),el("div",{className:"two2"},O),say)};
+    const end=()=>{const v=ok*20,S=mem.get("aew_know",{});mem.set("aew_know",{...S,[kk(m)]:Math.max(v,S[kk(m)]||0)});
+      h.replaceChildren(el("div",{className:"doscard done"},pic(ent(m)),el("b",{className:"num"},v+"%"),el("h3",{},v>=100?"Вы точно не один человек?":v>=80?"Почти читаешь мысли":v>=60?"Знаешь, но не всё":v>=40?"Есть о чём поговорить":"Пора познакомиться"),el("p",{},`Верно ${ok} из 5.`)),sendRow(x,"Знаешь друга?",()=>`${who(m)}, я знаю тебя на ${v}%. А ты меня? Проверь:`,"Бросить вызов"),el("div",{className:"foot"},btn("link","Ещё раз",()=>play(m)),btn("link","Другой друг",list)))};
+    step()};
+  L.length===1?play(L[0]):list();return[h];
+}
+
+// ——— особые окна ———
+const ordM=(ms,k)=>[...ms].sort((a,b)=>mixOf(k+a.uid)-mixOf(k+b.uid));
+// тексты без повторов внутри одного окна
+const uniq=()=>{const S=new Set();return(L,k)=>{let i=mixOf(k)%L.length;for(let q=0;q<L.length&&S.has(L[i]);q++)i=(i+1)%L.length;S.add(L[i]);return L[i]}};
+function winLie(x){
+  const h=el("div",{}),K=x.id+wk()+"lie",M=ordM(x.ms.filter(m=>m!==x.mine),K);let i=0,ok=0;
+  const step=()=>{const m=M[i],st=strong(m.z),pick=[0,1,2].map(q=>st[q]),li=mixOf(K+m.uid)%3,F=pick.map((a,q)=>{const r=m.z[a]>0?1:0,L=FACT[2*a+(q===li?1-r:r)];return{t:L[mixOf(K+m.uid+a)%L.length],lie:q===li}}),say=el("p",{className:"ok mid","aria-live":"polite"}),nx=el("div",{className:"row"});let done=false;
+    const O=F.map(f=>el("button",{type:"button",className:"opt",onclick:e=>{if(done)return;done=true;if(f.lie){ok++;const r=e.currentTarget.getBoundingClientRect();burst(r.left+r.width/2,r.top+r.height/2,12)}O.forEach((b,q)=>b.classList.add(F[q].lie?"yes":"no"));say.textContent=f.lie?"Враньё поймано!":"А это правда. По крайней мере, по характеру.";nx.append(btn("btn main",i<M.length-1?"Следующий человек":"Итог",()=>{i++;i<M.length?step():end()}))}},f.t));
+    h.replaceChildren(el("div",{className:"mid knowp"},pic(ent(m)),el("h3",{},who(m))),el("p",{className:"mid"},"Что из этого враньё?"),el("div",{className:"two2"},O),say,nx)};
+  const end=()=>h.replaceChildren(el("div",{className:"doscard done"},el("b",{className:"num"},`${ok} из ${M.length}`),el("h3",{},ok===M.length?"Вас не проведёшь":ok*2>=M.length?"Детектор почти исправен":"Вам можно продать мост")),sendRow(x,"Два факта и враньё",()=>`Я ловлю враньё ${ok} из ${M.length}. А ты?`),el("div",{className:"mid"},btn("link","Сначала",()=>{i=ok=0;step()})));
+  step();return[h];
+}
+function winFut(x){
+  const u=uniq(),K=x.id+wk()+"fut",Z=polesFor(x.ms,K),T=x.ms.map(m=>[m,u(FUT[Z.get(m)],K+m.uid)]);
+  return[el("div",{className:"flips"},T.map(([m,t])=>{const p=el("p",{},"Нажми, чтобы увидеть"),b=el("button",{type:"button",className:"flip",style:`--k:${ent(m).col}`,onclick:()=>{if(b.classList.contains("on"))return;b.classList.add("on");p.textContent=t;const r=b.getBoundingClientRect();burst(r.left+40,r.top+r.height/2,8)}},pic(ent(m)),el("span",{},el("b",{},who(m)),p));return b})),
+    sendRow(x,"Через десять лет",()=>{const [m,t]=T[mixOf(K)%T.length];return`Через десять лет ${who(m)}: ${low(t)} А ты?`})];
+}
+function winIsl(x){
+  const K=x.id+wk()+"isl",u=uniq(),Z=polesFor(x.ms,K),R=[...x.ms].map(m=>[sc(m,"C+R+O+")*.7+(mixOf(K+m.uid)%1000)/500,m]).sort((a,b)=>a[0]-b[0]).map(r=>r[1]),out=[],log=el("ol",{className:"tl"}),row=el("div",{className:"islr"}),b=btn("btn main bigbtn","Прошёл первый день",()=>next()),fin=el("div",{});let day=1;
+  const draw=()=>row.replaceChildren(...x.ms.map(m=>el("span",{className:out.includes(m)?"gone":""},pic(ent(m)),el("small",{},who(m)))));
+  const next=()=>{const m=R[out.length];out.push(m);day+=1+mixOf(K+out.length)%6;log.append(el("li",{},el("time",{},`День ${day}`),el("p",{},el("b",{},who(m)),": ",low(u(ISL[Z.get(m)],K+m.uid)))));draw();
+    const left=R.length-out.length;b.firstChild.data=left===2?"Финал":"Что дальше?";if(left===1){const w=R[R.length-1];b.remove();const L=[["C+","Просто спит, пока остальные паникуют."],["R+","Всё это время лодка стояла за кустом."],["O+","Построен дом, баня и расписание чаек."],["W+","Акулы приносят завтрак. Они теперь друзья."],["T+","Остров обежали столько раз, что он сдался."],["I+","Кокосы избрали нового короля."],["H+","Обезьяны смеются до сих пор и не отпускают."],["F+","Остров всё чувствует и отвечает взаимностью."]].sort((p,q)=>sc(w,q[0])-sc(w,p[0]))[0];
+      fin.append(el("div",{className:"verdict"},el("img",{src:`ents/big/${ent(w).id}.webp`,alt:""}),el("div",{},el("h3",{},who(w)+" остаётся на острове"),el("p",{},L[1]))),sendRow(x,"Остров",()=>`Сущности попали на остров. Дольше всех там ${who(w)}. Первым рейсом домой: ${who(R[0])}.`));const r=fin.getBoundingClientRect();burst(innerWidth/2,Math.min(innerHeight-120,r.top+60));fin.scrollIntoView({block:"nearest",behavior:RM?"auto":"smooth"})}};
+  draw();return[row,log,el("div",{className:"row"},b),fin];
+}
+const polesOf=ms=>[...Array(2*N).keys()].map(p=>{const i=p>>1,s=p%2?1:-1;return[mean(ms.map(m=>Math.max(0,m.z[i]*s))),p,[...ms].sort((a,b)=>(b.z[i]-a.z[i])*s)[0]]}).sort((a,b)=>b[0]-a[0]);
+function winRec(x){
+  const K=x.id+wk()+"rec",P=[];for(const p of polesOf(x.ms))if(P.length<5&&!P.some(q=>q[1]>>1===p[1]>>1))P.push(p);const S=P.reduce((s,p)=>s+p[0],0),pc=hundred(P.map(p=>p[0]/S)),nm=p=>ING[p[1]][mixOf(K+p[1])%2];
+  return[el("div",{className:"recp"},P.map((p,i)=>el("div",{style:`--k:${ent(p[2]).col};--v:${pc[i]/pc[0]*100}%`},el("b",{},pc[i]+"%"),el("div",{},el("p",{},nm(p)),el("i",{}),el("small",{},`Главный поставщик: ${who(p[2])}`))))),el("div",{className:"sec"},el("h3",{},"Как готовить"),el("ol",{className:"asks"},[...new Set([0,1,3].map(i=>COOK[P[i][1]][0]))].map(t=>el("li",{},t)))),
+    sendRow(x,"Рецепт компании",()=>`Рецепт нашей компании: ${P.map((p,i)=>`${pc[i]}% ${nm(p)}`).join(", ")}.`)];
+}
+function winFilm(x){
+  const K=x.id+wk()+"film",u=uniq(),Z=polesFor(x.ms,K),T=polesOf(x.ms).slice(0,4),p=T[mixOf(K)%T.length][1],F=FILM[p],t=F.t[mixOf(K+"t")%F.t.length],C=x.ms.map(m=>[m,u(CAST[Z.get(m)],K+m.uid)]),R=[...CRIT].sort((a,b)=>mixOf(K+a)-mixOf(K+b)).slice(0,3),v=(x.fit.total/10).toFixed(1).replace(".",",");
+  return[el("div",{className:"poster"},el("small",{},F.g),el("h3",{},t),el("div",{className:"pcast"},C.slice(0,6).map(([m])=>el("i",{className:"pose",style:`background-image:url(ents/pose/${ent(m).id}.webp)`}))),el("b",{},v+" из 10")),
+    el("p",{className:"note"},`Оценка та же, что связь компании: ${x.fit.total}%.`),el("div",{className:"sec"},el("h3",{},"В ролях"),el("div",{className:"chips"},C.map(([m,r])=>el("div",{className:"who"},pic(ent(m)),el("span",{},who(m),el("small",{},r)))))),el("div",{className:"sec"},el("h3",{},"Пишет критика"),R.map(r=>el("p",{className:"quote"},`«${r}»`))),
+    sendRow(x,"Фильм про нас",()=>`Про нас сняли фильм «${t}». Жанр: ${low(F.g)}, оценка ${v} из 10. Твоя роль уже внутри.`)];
+}
+function winCourt(x){
+  const K=x.id+wk()+"court",h=el("div",{}),used=new Map(),L=[];
+  CASE.map(c=>{const T=ladder(x.ms,c[0]);return{c,m:T[0].m,v:T[0].v+(mixOf(K+c[1])%100)/120}}).sort((a,b)=>b.v-a.v).forEach(r=>{const n=used.get(r.m)||0;if(L.length<6&&n<Math.ceil(6/x.ms.length)){used.set(r.m,n+1);L.push(r)}});let i=0;
+  const step=()=>{const {c,m}=L[i],law=x.ms.filter(q=>q!==m).flatMap(q=>LAW.map(l=>[sc(q,l[0])+(mixOf(K+i+l[0]+q.uid)%100)/120,q,l])).sort((a,b)=>b[0]-a[0])[0],res=el("div",{}),yn=el("div",{className:"yn"},btn("btn main","Виновность доказана",()=>end(1)),btn("btn","Оправдать",()=>end(0)));
+    const end=g=>{const S=(g?GUILT:FREE)[mixOf(K+i+g)%(g?GUILT:FREE).length];yn.remove();res.append(el("div",{className:"doscard done"},el("h3",{},g?"Приговор":"Свобода"),el("p",{},S)),sendRow(x,"Суд",()=>`Обвиняется ${who(m)}, ${c[1]}. ${g?"Приговор":"Решение"}: ${low(S)}`),el("div",{className:"mid"},btn("link",i<L.length-1?"Следующее дело":"Дела закончились, сначала",()=>{i=(i+1)%L.length;step()})));const r=res.getBoundingClientRect();burst(innerWidth/2,Math.min(innerHeight-100,r.top+40),g?14:20)};
+    h.replaceChildren(el("div",{className:"mid knowp"},el("small",{},`Дело ${i+1} из ${L.length}`),pic(ent(m)),el("h3",{},"Обвиняется ",who(m))),el("p",{className:"mid big"},c[1]),el("ul",{className:"wins"},el("li",{},el("b",{},"Улика. "),c[2]),el("li",{},el("b",{},"Ещё улика. "),c[3])),el("p",{className:"lead2"},"Защищает ",el("b",{},who(law[1])),`: «${law[2][1][mixOf(K+i)%2]}»`),yn,res)};
+  step();return[h];
+}
+function winCup(x){
+  const h=el("div",{});let g=0;
+  const start=()=>{const K=x.id+wk()+"cup"+g,C=CUPS[mixOf(x.id+wk()+"cup")%CUPS.length+0]&&CUPS[(mixOf(x.id+wk()+"cup")+g*7)%CUPS.length];let L=ordM(x.ms,K),no=1;const host=el("div",{className:"cup"}),row=el("div",{className:"row"});h.replaceChildren(el("p",{className:"qday"},C[1]),host,row);
+    const round=()=>{const M=[],by=L.length%2?L[L.length-1]:null;for(let i=0;i+1<L.length;i+=2)M.push([L[i],L[i+1]]);const name=L.length===2?"Финал":L.length<=4?"Полуфинал":"Раунд "+no,box=el("div",{className:"rnd"},el("h3",{},name));host.append(box);
+      const B=M.map(([a,b])=>{const p=lim(Math.round(100/(1+Math.exp(-(sc(a,C[0])-sc(b,C[0]))*1.1))),5,95),w=mixOf(K+no+a.uid+b.uid)%100<p?a:b,s=(m,v)=>el("span",{},pic(ent(m)),el("b",{},who(m)),el("small",{},v+"%")),e=el("div",{className:"match"},s(a,p),el("em",{},"против"),s(b,100-p));box.append(e);return{a,b,w,e,p}});
+      if(by)box.append(el("p",{className:"note"},who(by)+" проходит дальше без боя."));
+      row.replaceChildren(btn("btn main bigbtn",M.length>1?"Начать бои":"Начать бой",async()=>{row.replaceChildren();for(const m of B){m.e.classList.add("now");await wait(RM?0:650);if(!h.isConnected)return;m.e.classList.remove("now");m.e.children[m.w===m.a?0:2].classList.add("win");m.e.children[m.w===m.a?2:0].classList.add("lose")}L=[...(by?[by]:[]),...B.map(m=>m.w)];no++;if(L.length>1)round();else win(B[0])}));if(no>1)box.scrollIntoView({block:"nearest",behavior:RM?"auto":"smooth"})};
+    const win=f=>{const w=L[0],sh=f.w===f.a?f.p:100-f.p;row.replaceChildren(el("div",{className:"verdict"},el("img",{src:`ents/big/${ent(w).id}.webp`,alt:""}),el("div",{},el("h3",{},who(w)+" берёт кубок"),el("p",{},sh<50?"Вопреки всем ставкам.":"Всё как и ожидалось. Скучно, но честно."))),sendRow(x,"Кубок",()=>`Дисциплина: ${low(C[1])}. Кубок берёт ${who(w)}. Кто против?`),el("div",{className:"mid"},btn("link","Другая дисциплина",()=>{g++;start()})));const r=row.getBoundingClientRect();burst(innerWidth/2,Math.min(innerHeight-120,r.top+60),26);row.scrollIntoView({block:"nearest",behavior:RM?"auto":"smooth"})};
+    round()};
+  start();return[h];
+}
+function winLaw(x){
+  const K=x.id+wk()+"law",R=RULES.map(r=>{const T=ladder(x.ms,r[0]);return[T[0].v+(mixOf(K+r[1])%100)/120,T[0].m,r[1]]}).sort((a,b)=>b[0]-a[0]),n=new Map(),L=[],cap=Math.ceil(6/x.ms.length);R.forEach(r=>{if(L.length<6&&(n.get(r[1])||0)<cap){n.set(r[1],(n.get(r[1])||0)+1);L.push(r)}});
+  const Z=[...RULE0].sort((a,b)=>mixOf(K+a)-mixOf(K+b)),all=[[0,null,Z[0]],...L,[0,null,Z[1]]],st=el("div",{className:"stamp",hidden:true},"Принято единогласно"),b=btn("btn main bigbtn","Принять",()=>{b.parentNode.remove();st.hidden=false;const r=st.getBoundingClientRect();burst(r.left+r.width/2,r.top+20,24)});
+  return[el("ol",{className:"laws"},all.map(r=>el("li",{},r[1]?tell(r[2],r[1]):r[2]))),el("div",{className:"row"},b),st,sendRow(x,"Наши правила",()=>{const r=L[mixOf(K)%L.length];return`У нас теперь есть свои законы. Например: «${said(r[2],r[1])}» Остальное внутри.`})];
+}
+function winDebt(x){
+  const K=x.id+wk()+"debt",u=uniq(),A=[];DEBT.forEach(([k,T])=>{x.ms.forEach(a=>x.ms.forEach(b=>{if(a!==b)A.push([sc(a,k)-sc(b,k)*.5+(mixOf(K+k+a.uid+b.uid)%100)/90,a,b,k,T])}))});A.sort((p,q)=>q[0]-p[0]);
+  const L=[],P=new Set(),D=new Set(),n=Math.min(8,x.ms.length+2),own=new Map();for(const r of A){const pr=[r[1].uid,r[2].uid].sort().join();if(L.length>=n)break;if(P.has(pr+(x.ms.length>2?"":r[3]))||D.has(r[3])||(own.get(r[1])||0)>1&&x.ms.length>2)continue;P.add(pr+(x.ms.length>2?"":r[3]));D.add(r[3]);own.set(r[1],(own.get(r[1])||0)+1);L.push({a:r[1],b:r[2],n:1+mixOf(K+pr+r[3])%3,t:u(r[4],K+pr)})}
+  const S=x.ms.map(m=>[m,L.reduce((s,d)=>s+(d.b===m?d.n:0)-(d.a===m?d.n:0),0)]).sort((p,q)=>q[1]-p[1]),all=L.reduce((s,d)=>s+d.n,0);
+  return[el("div",{className:"chips"},L.map(d=>el("div",{className:"who"},el("span",{className:"twop"},pic(ent(d.a)),pic(ent(d.b))),el("span",{},`${who(d.a)} → ${who(d.b)}: ${d.n} кофе`,el("small",{},d.t))))),
+    el("div",{className:"sec"},el("h3",{},"Кто в плюсе"),el("div",{className:"sums"},S.map(([m,v])=>el("div",{className:v<0?"neg":""},el("b",{},v>0?"+"+v:v<0?"−"+-v:"0"),el("span",{},who(m),el("small",{},v>0?"ждёт кофе":v<0?"варит кофе":"чистая совесть"))))),el("p",{className:"note"},`Всего ${all} кофе. Плюсы и минусы сходятся, проверено.`)),
+    sendRow(x,"Долги",()=>{const d=L[0];return`Бухгалтерия дружбы: ${who(d.a)} → ${who(d.b)}, ${d.n} кофе ${d.t}. Полный список внутри.`})];
+}
+function winChat(x){
+  const h=el("div",{className:"chatw"}),row=el("div",{className:"row"});let g=0,run=0;
+  const start=()=>{const my=++run,C=CHATS[(mixOf(x.id+wk()+"chat")+g)%CHATS.length],K=x.id+g+"chat",n=new Map(),L=[];
+    C.L.forEach(([k,T],i)=>{const m=[...x.ms].map(q=>[sc(q,k)-(n.get(q)||0)*.8-(L.length&&L[L.length-1].m===q?1.2:0),q]).sort((a,b)=>b[0]-a[0])[0];if(i&&m[0]<-1.1&&L.length>3)return;n.set(m[1],(n.get(m[1])||0)+1);L.push({m:m[1],t:T[mixOf(K+i)%T.length]})});
+    const box=el("div",{className:"chat"});h.replaceChildren(el("p",{className:"qday"},C.n),box);let fast=RM;const again=()=>row.replaceChildren(sendRow(x,"Наш чат",()=>`Сайт написал наш чат «${C.n}». ${who(L[1].m)}: «${L[1].t}» Похоже?`),el("div",{className:"mid"},btn("link","Другой чат",()=>{g++;start()})));
+    row.replaceChildren(el("div",{className:"mid"},btn("link","Показать сразу",()=>{fast=true})));
+    (async()=>{for(const l of L){const me=l.m===x.mine,p=el("p",{},"…"),b=el("div",{className:"msg"+(me?" me":""),style:`--k:${ent(l.m).col}`},pic(ent(l.m)),el("div",{},el("b",{},who(l.m)),p));box.append(b);if(!fast)await wait(500);if(!h.isConnected||my!==run)return;p.textContent=l.t;if(!fast){const r=b.getBoundingClientRect();if(r.bottom>innerHeight-70)scrollBy({top:r.bottom-innerHeight+110,behavior:"smooth"});await wait(Math.min(1700,500+l.t.length*22))}if(!h.isConnected||my!==run)return}again()})()};
+  start();return[h,row];
+}
+// улики складываются в характер: виноват тот, кто подходит под все три
+function winCrime(x){
+  const h=el("div",{}),K0=x.id+wk()+"crime";let g=0,run=0;
+  const start=()=>{const my=++run,K=K0+g,A=ordM(x.ms,K)[0],rest=x.ms.filter(m=>m!==A),dist=i=>{const s=A.z[i]>0?1:-1;return Math.min(...rest.map(m=>(A.z[i]-m.z[i])*s))+Math.abs(A.z[i])*.35},I=[...Array(N).keys()].filter(i=>Math.abs(A.z[i])>.35).sort((a,b)=>dist(b)-dist(a)),ax=(I.length>2?I:strong(A.z)).slice(0,3),CL=ax.map(i=>{const L=CLUE[2*i+(A.z[i]>0?1:0)];return L[mixOf(K+i)%L.length]}),off=new Set(),say=el("p",{className:"ok mid","aria-live":"polite"}),list=el("ul",{className:"wins"}),P=el("div",{className:"picks"}),row=el("div",{className:"mid"});let n=1,done=false;
+    const clues=()=>list.replaceChildren(...CL.slice(0,n).map((t,i)=>el("li",{},el("b",{},`Улика ${i+1}. `),t)));
+    const ask=btn("btn","Ещё улика",()=>{n++;clues();ask.hidden=n>2});
+    const draw=()=>P.replaceChildren(...x.ms.map(m=>el("button",{type:"button",className:off.has(m)?"gone":"",style:`--k:${ent(m).col}`,onclick:e=>{if(done||off.has(m))return;if(m!==A){off.add(m);say.textContent=`${who(m)} тут ни при чём. Извинитесь.`;if(n<3){n++;clues();ask.hidden=n>2}return draw()}
+      done=true;const q=e.currentTarget.getBoundingClientRect();burst(q.left+q.width/2,q.top+q.height/2,20);const v=off.size;say.textContent="";row.replaceChildren(el("div",{className:"doscard done"},el("h3",{},"Это ",who(A)),el("p",{},v===0?n===1?"С первой улики. Вам в полицию.":"Без единой ошибки. Чистая работа.":v===1?"Одна ошибка. Бывает и у лучших.":"Нашли, когда почти никого не осталось.")),sendRow(x,"Детектив",()=>`${CRIME[(mixOf(K0)+g)%CRIME.length]}. Преступник уже найден: ${who(A)}. Проверь улики.`),btn("link","Новое дело",()=>{g++;start()}))}},pic(ent(m)),el("b",{},who(m)))));
+    clues();draw();h.replaceChildren(el("p",{className:"qday"},CRIME[(mixOf(K0)+g)%CRIME.length]+"."),list,el("div",{className:"cent"},ask),el("p",{className:"mid big"},"Кто это сделал?"),P,say,row)};
+  start();return[h];
+}
+function winDuel(x){
+  const h=el("div",{}),D=orderQ(x.id+"duel");let g=0;
+  const start=()=>{const K=x.id+wk()+"duel"+g,Q=[];let i=0,ok=0;for(const q of D.slice((weekNo()*20+g*20)%(D.length-60))){if(Q.length>6)break;const T=ladder(x.ms,q[0]),a=ordM(x.ms,K+q[1])[0],R=T.filter(t=>t.m!==a).map(t=>[Math.abs(t.v-sc(a,q[0])),t.m]).sort((p,q)=>q[0]-p[0]);if(R[0][0]<.35)continue;const b=R[mixOf(K+q[1])%Math.max(1,Math.ceil(R.length/2))][1];if(Math.abs(sc(a,q[0])-sc(b,q[0]))<.3)continue;Q.push([q[1],a,b,sc(a,q[0])>sc(b,q[0])?a:b])}
+    if(!Q.length)return h.replaceChildren(el("p",{className:"big mid"},"Вы слишком похожи, спорить не о чем. Позовите ещё кого-нибудь."));
+    const step=()=>{const [t,a,b,w]=Q[i];let done=false;const say=el("p",{className:"ok mid","aria-live":"polite"}),B=[a,b].map(m=>el("button",{type:"button",style:`--k:${ent(m).col}`,onclick:async e=>{if(done)return;done=true;const y=m===w;if(y){ok++;const r=e.currentTarget.getBoundingClientRect();burst(r.left+r.width/2,r.top+r.height/2,10)}B.forEach((c,j)=>c.classList.add([a,b][j]===w?"sel":"gone"));say.textContent=y?"Да!":"Нет, "+who(w)+".";await wait(900);if(!h.isConnected)return;i++;i<Q.length?step():end()}},pic(ent(m)),el("b",{},who(m))));
+      h.replaceChildren(el("div",{className:"hdots"},Q.map((_,q)=>el("i",{className:q<i?"on":""}))),el("p",{className:"qday"},t+"?"),el("div",{className:"picks two"},B),say)};
+    const end=()=>h.replaceChildren(el("div",{className:"doscard done"},el("b",{className:"num"},`${ok} из ${Q.length}`),el("h3",{},ok===Q.length?"Ты видишь их насквозь":ok*2>=Q.length?"Своих ты знаешь":"Они тебя ещё удивят")),sendRow(x,"Кто скорее?",()=>`Я угадываю ${ok} из ${Q.length} про нашу компанию. Побьёшь?`,"Бросить вызов"),el("div",{className:"mid"},btn("link","Ещё раунд",()=>{g++;start()})));
+    step()};
+  start();return[h];
+}
+function winHero(x){
+  const K=x.id+wk()+"hero",Z=polesFor(x.ms,K),T=x.ms.map(m=>[m,POWER[Z.get(m)]]),nm=SQN[mixOf(K)%SQN.length],foe=FOE[mixOf(K+"f")%FOE.length],v=lim(Math.round(mean(WORK.map(i=>lim((Math.max(...x.ms.map(m=>m.z[i]))+.6)/2.2,0,1)))*100),7,97),bst=ladder(x.ms,"A+C+")[0].m,wst=ladder(x.ms,"O-R-")[0].m;
+  return[el("p",{className:"qday"},nm),el("div",{className:"facts"},T.map(([m,p])=>el("div",{style:`--k:${ent(m).col}`},el("b",{},who(m)),el("p",{},cap1(p[0])+"."),el("p",{className:"note"},"Слабость: "+p[1]+".")))),
+    el("div",{className:"doscard done"},el("small",{},"Главный злодей: "+foe),el("b",{className:"num"},v+"%"),el("p",{},`Столько шансов победить. ${who(bst)} летит впереди. ${who(wst)} забывает, где вы припарковали самолёт.`)),el("p",{className:"note"},"Шансы растут, когда в команде есть и быстрые, и расчётливые, и те, кто помнит, где ключи. Не хватает кого-то? Позовите."),
+    sendRow(x,"Суперкоманда",()=>{const [m,p]=T[mixOf(K)%T.length];return`Мы теперь «${nm}». ${who(m)}: ${p[0]}. А какая сила у тебя?`})];
+}
+function winSchool(x){
+  const K=x.id+wk()+"sch",C=[...CLASSES].sort((a,b)=>mixOf(K+a.n)-mixOf(K+b.n)).slice(0,6),gr=(m,c)=>{const v=sc(m,c.k);return v>.75?5:v>.05?4:v>-.8?3:2},R=x.ms.map(m=>{const G=C.map(c=>gr(m,c)),S=C.map((c,i)=>[sc(m,c.k),c]).sort((a,b)=>b[0]-a[0]);return{m,G,a:mean(G),up:S[0][1],dn:S[S.length-1][1]}}).sort((a,b)=>b.a-a.a),f=v=>v.toFixed(1).replace(".",","),t=el("div",{className:"flips"});
+  t.append(...R.map((r,i)=>el("details",{style:`--k:${ent(r.m).col}`,open:i===0},el("summary",{},pic(ent(r.m)),el("span",{},who(r.m),el("small",{},`средний балл ${f(r.a)}`))),el("div",{},el("div",{className:"marks"},C.map((c,j)=>el("p",{className:"g"+r.G[j]},el("span",{},c.n),el("b",{},String(r.G[j]))))),el("p",{className:"quote"},`${r.up.n}: ${r.up.g}.`),r.dn!==r.up?el("p",{className:"quote"},`${r.dn.n}: ${r.dn.b}.`):null))));
+  return[el("p",{className:"lead2"},"Средний балл класса: ",el("b",{},f(mean(R.map(r=>r.a)))),". Родителей вызывают: ",el("b",{},who(R[R.length-1].m)),"."),t,sendRow(x,"Школа",()=>`Средний балл нашего класса ${f(mean(R.map(r=>r.a)))}. Лучший дневник: ${who(R[0].m)}. Родителей вызывают: ${who(R[R.length-1].m)}.`)];
+}
+const cap1=t=>t[0].toUpperCase()+t.slice(1);
+const WINS={
+  crime:{t:"Детектив",d:"Кто-то из вас это сделал. Найди по уликам",go:winCrime},
+  duel:{t:"Кто скорее?",d:"Семь быстрых выборов. Угадай всех",go:winDuel},
+  hero:{t:"Супер\u00adкоманда",d:"Силы, слабости и главный злодей",go:winHero},
+  sch:{t:"Школа",d:"Дневники, оценки и вызов родителей",go:winSchool},
+  lie:{t:"Два факта и враньё",d:"Про каждого. Поймай, где сайт врёт",go:winLie},
+  fut:{t:"Через десять лет",d:"Кем вы все станете",go:winFut},
+  isl:{t:"Остров",d:"Кто останется, а кто уплывёт первым",go:winIsl},
+  rec:{t:"Рецепт компании",d:"Из чего вы состоите, до процента",go:winRec},
+  film:{t:"Фильм про вас",d:"Жанр, роли и злые критики",go:winFilm},
+  court:{t:"Суд",d:"Шесть дел. Приговор за тобой",go:winCourt},
+  cup:{t:"Кубок компании",d:"Турнир в очень странном спорте",go:winCup},
+  law:{t:"Ваши законы",d:"Правила, которые давно пора принять",go:winLaw},
+  debt:{t:"Кто кому должен",d:"Бухгалтерия дружбы в чашках кофе",go:winDebt},
+  chat:{t:"Ваш чат",d:"Что вы напишете друг другу",go:winChat}
+};
+// у компании свой порядок окон; каждую неделю окна сдвигаются, а с людьми их становится больше
+// сколько людей и что из-за них открывается: число окон и добавка к ним
+const LEVELS=[[2,3,"двор, досье на двоих и окно для пар"],[4,4,""],[6,5,"афиша со всеми вами"],[8,6,""],[10,8,"салют во дворе"]];
+function winsOf(id,n){
+  const K=Object.keys(WINS).sort((a,b)=>mixOf(id+"~win~"+a)-mixOf(id+"~win~"+b)),o=weekNo()*3,at=c=>K[(o+c)%K.length],have=LEVELS.filter(l=>n>=l[0]).reduce((s,l)=>l[1],0),up=LEVELS.find(l=>n<l[0]);
+  return{on:[...Array(have)].map((_,i)=>at(i)),next:up&&{n:up[0],w:[...Array(up[1]-have)].map((_,i)=>at(have+i)),plus:up[2]}};
+}
+// карточка внизу окон: что откроется, когда придёт ещё кто-то
+function levelCard(id,n,call){
+  const X=winsOf(id,n).next,k=X&&X.n-n,pips=el("ol",{className:"pips","aria-hidden":"true"},LEVELS.map(l=>el("li",{className:n>=l[0]?"on":X&&X.n===l[0]?"up":""},String(l[0]))));
+  if(!X)return el("div",{className:"door wide lockd"},ico("hero"),el("span",{},el("b",{},"Открыто всё"),el("small",{},"Вас десять. Больше окон уже ни у кого нет.")),pips);
+  const w=X.w.length>2?"три окна":X.w.map(q=>`«${WINS[q].t}»`).join(" и ");
+  return el("button",{type:"button",className:"door wide lockd",onclick:call},ico("lock"),el("span",{},el("b",{},`Откроется, когда вас будет ${X.n}`),el("small",{},`${w[0].toUpperCase()+w.slice(1)}${X.plus?", а ещё "+X.plus:""}. ${n<2?"Пока здесь только ты.":`Сейчас вас ${n}, ${plural(k,"нужен","нужно","нужно")} ещё ${k}.`} Позвать?`)),pips);
+}
+Object.entries(WINS).forEach(([k,w])=>ROOMS["w-"+k]={t:w.t,s:w.d+".",go:x=>{mem.set("aew_wins",{...mem.get("aew_wins",{}),[k]:1});return w.go(x)}});
+Object.assign(ROOMS,{dos:{t:"Досье на двоих",s:"Сайт рассказывает, что между вами уже было. Проверь, угадал ли.",go:roomDos},love:{t:"Если это любовь",s:"Для настоящих пар и для тех, кому просто интересно.",go:roomLove},know:{t:"Знаешь друга?",s:"Пять ситуаций. Угадай, что сделает твой человек.",go:roomKnow}});
+Object.assign(TI,{love:'<path d="M16 27S4 19.500 4 11.500A6 6 0 0 1 16 9a6 6 0 0 1 12 2.500C28 19.500 16 27 16 27z"/>',dos:'<path d="M4 7h9l3 3h12v16H4z"/><circle cx="15" cy="17" r="3.500"/><path d="M17.600 19.600L21 23"/>',know:'<circle cx="16" cy="11" r="6"/><path d="M5 28a11 9 0 0 1 22 0M14 10.500a2 2 0 1 1 2 2"/>',
+  lie:'<path d="M5 6h22v13H15l-6 6v-6H5z"/><path d="M12 9.500l8 6M20 9.500l-8 6"/>',fut:'<circle cx="16" cy="13" r="9"/><path d="M9 26h14M12 22l-3 4M20 22l3 4M12.500 12a4 4 0 0 1 4-3.500"/>',isl:'<path d="M4 26c4-5 20-5 24 0zM16 22c0-6 1-9 3-12M19 10c-4-3-8-2-9 1M19 10c1-4 5-5 8-3M19 10c4 0 6 2 6 5"/>',rec:'<path d="M5 13h22v5a9 9 0 0 1-9 9h-4a9 9 0 0 1-9-9zM11 9c0-2 2-2 2-4M18 9c0-2 2-2 2-4"/>',film:'<path d="M4 8h24v17H4zM4 13h24M10 8l-2 5M17 8l-2 5M24 8l-2 5"/>',court:'<path d="M16 5v21M9 27h14M6 9h20M6 9l-3 9h6zM26 9l-3 9h6z"/>',cup:'<path d="M9 5h14v8a7 7 0 0 1-14 0zM16 20v5M10 27h12M9 8H4c0 4 2 6 5.500 6.500M23 8h5c0 4-2 6-5.500 6.500"/>',law:'<path d="M8 4h16v24H8zM12 10h8M12 15h8M12 20h5"/>',debt:'<path d="M6 10h16v9a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6zM22 12h3a3 3 0 0 1 0 7h-3M11 3v3M16 3v3"/>',chat:'<path d="M3 5h17v12H10l-4 4v-4H3zM23 11h6v12h-3v4l-4-4h-9v-3"/>',crime:'<circle cx="14" cy="14" r="9"/><path d="M21 21l7 7M10.500 13a4 4 0 0 1 4-3"/>',duel:'<path d="M17 3L7 18h8l-1 11 11-16h-8z"/>',hero:'<path d="M16 4l11 4v8c0 7-5 11-11 13C10 27 5 23 5 16V8z"/><path d="M16 10l1.800 4h4.200l-3.300 2.700 1.200 4.300-3.900-2.500-3.900 2.500 1.200-4.300L10 14h4.200z"/>',sch:'<path d="M2 12l14-7 14 7-14 7zM8 15v7c4 4 12 4 16 0v-7M28 13v9"/>',
+  lock:'<path d="M7 14h18v13H7zM11 14v-4a5 5 0 0 1 10 0v4M16 19v3"/>'});
+
+// ——— двери компании: сегодня, вы друг для друга, только здесь, про всех ———
+function hub(x){
+  const {id,ms,mine,box}=x,F=forecast(id,ms,x.fit),bar=el("div",{className:"newsl"}),grid=el("div",{className:"doors"}),n=ms.length,W=winsOf(id,n);
+  const door=(k,t,s,cls="",mark,ic=k)=>el("button",{type:"button",className:"door "+cls,onclick:()=>openRoom(id,k)},ico(ic),el("span",{},el("b",{},t),el("small",{},s)),mark?el("em",{},mark):null),h=(t,s)=>el("h3",{className:"doorh"},t,s?el("small",{},s):null);
+  const odd=L=>{if(L.length%2)L[L.length-1].classList.add("wide");return L};
+  const ex=ideas(ms)[1];
+  const draw=P=>{
+    const seen=mem.get("aew_wins",{});bar.replaceChildren(...newsBox(x,P));
+    grid.replaceChildren(...[
+      door("pick","Спроси о вас",`Например: «${ex}?»`,"wide askd","Спросить","ask"),
+      h("Только в этой компании","В других компаниях окна другие. В понедельник здесь появятся новые."),
+      ...odd(W.on.map((k,i)=>door("w-"+k,WINS[k].t,WINS[k].d,"spec "+["gold","pink","cyan","vio"][i%4],seen[k]?null:"Впервые",k))),
+      n<x.size?levelCard(id,n,x.call):n>9?levelCard(id,n):null,
+      h("Вы друг для друга"),
+      door("dos","Досье на двоих","Что между вами было. Сайт уже знает","acid"),
+      door("love","Если это любовь","История, ссоры, свидания и ваш процент","pink"),
+      door("know","Знаешь друга?","Пять ситуаций, проверь себя","cyan"),
+      door("ties",n>2?"Кто с кем":"Вы вдвоём",n>2?"Кто кого бесит, а кто не разлей вода":"Друзья, пара, соседи или работа","vio"),
+      h("Про всех сразу"),
+      ...odd([door("sky","Прогноз на день","Кто поругается, а кто всех спасёт","cyan"),door("scen","Если вместе",`${box.best.S.n}: ${box.best.p}%. ${box.worst.S.n}: ${box.worst.p}%`,"gold"),door("who","Кто есть кто","Кто проспит, кто платит, кто всех помирит","vio"),n>5?el("button",{type:"button",className:"door pink",onclick:()=>picSheet("Афиша компании",()=>posterBlob(id,ms,x.fit),"nasha-kompaniya.jpg","Все сущности компании на одной картинке")},ico("film"),el("span",{},el("b",{},"Афиша"),el("small",{},"Все вы на одной картинке для чата"))):null,mine?el("button",{type:"button",className:"door cyan",onclick:openMirror},ico("eye"),el("span",{},el("b",{},"Каким тебя видят"),el("small",{},"Друг опишет тебя за минуту"))):null].filter(Boolean))].filter(Boolean));
+  };
+  draw(Play.get(id));Play.load(id).then(P=>{if(grid.isConnected)draw(P)}).catch(()=>{});
+  return[bar,grid];
+}
+// ——— кто ты в разных компаниях ———
+function meEverywhere(){
+  const used=new Set(),L=Team.list().map(id=>{const ms=Team.cached(id),me=ms.find(m=>m.uid===Team.me(id));if(!me||ms.length<2)return null;const g=view.group;view.group=id;const f=groupFit(ms),Q=whoCards(ms).flat().filter(q=>q.m===me).sort((a,b)=>b.gap-a.gap);view.group=g;const w=Q.find(q=>!used.has(q.q))||Q[0];if(w)used.add(w.q);const mine=f.pairs.filter(p=>p.a===me||p.b===me),ot=p=>who(p.a===me?p.b:p.a),r=f.roles.find(r=>r[1]===me);return{id,w,r:r[0],up:mine[0],dn:mine[mine.length-1],ot,avg:Math.round(mean(mine.map(p=>p.total)))}}).filter(Boolean);
+  if(L.length<2)return null;const best=[...L].sort((a,b)=>b.avg-a.avg)[0];
+  return el("div",{className:"sec"},el("h3",{},"Кто ты в каждой"),el("div",{className:"facts"},L.map(c=>el("div",{style:`--k:${c===best?"var(--acid)":"var(--cyan)"}`},el("b",{},`${Team.label(c.id)}: ${low(c.r[0])}`),c.w?el("p",{},el("b",{},`«${c.w.q}?»`)," Здесь это ты."):null,el("p",{},`Тебе с ними в среднем ${c.avg}%. Ближе всех ${c.ot(c.up)}, ${c.up.total}%.${c.dn!==c.up?` Труднее всего: ${c.ot(c.dn)}, ${c.dn.total}%.`:""}`)))),el("p",{className:"lead2"},"Легче всего тебе здесь: ",el("b",{},Team.label(best.id)),`. Сущность одна, но рядом с другими людьми в тебе заметно другое. Собери ещё компанию и проверь.`));
+}
+// ——— гайд: семь картинок и по одной мысли на каждой ———
+const sil=i=>el("i",{className:"sil",style:`background-position:${i%7/6*100}% ${(i/7|0)/5*100}%`});
+const GUIDE=[
+ ["Ответь на 20 ситуаций","Обычная жизнь, около четырёх минут. Вопрос не про тебя? Поменяй его.",()=>[el("div",{className:"gegg2"},eggSvg()),el("div",{className:"gq"},"Друг опоздал на час. Ты…"),el("div",{className:"ga a1"},"Злишься молча"),el("div",{className:"ga a2"},"Уже ешь один")]],
+ ["Из яйца появится твоя сущность","Их 42, и одна очень похожа на тебя. Её можно крутить в 3D.",()=>[el("div",{className:"gbig"},sil(9)),el("div",{className:"gray"}),el("b",{className:"gpct"},"91%")]],
+ ["Сравни себя с другом","Как друзья, пара, соседи и коллеги. Сайт скажет честно, даже если всё плохо.",()=>[el("div",{className:"gtwo"},sil(3),el("b",{},"34%"),sil(23)),el("div",{className:"gmodes"},["Друзья","Пара","Соседи","Работа"].map(t=>el("span",{},t)))]],
+ ["Узнай, каким тебя видят друзья","Друг опишет тебя за минуту, без теста. А ты увидишь, похоже ли это на правду.",()=>[el("div",{className:"gsee"},sil(11)),el("div",{className:"gq"},"Друг думает, что ты…"),el("div",{className:"ga a1"},"Душа компании"),el("div",{className:"ga a2"},"Тихий омут")]],
+ ["Собери компанию до десяти человек","Кинь одну ссылку в чат. Все сущности окажутся в одном дворе и начнут дурачиться.",()=>[el("div",{className:"gyard"},[1,12,18,30].map(sil),el("i",{className:"plus"},"+"))]],
+ ["Спроси что угодно о вас","Кто моет посуду? Кто сбежит со свадьбы? Сначала ответят друзья, потом сайт. Увидите, кто угадал.",()=>[el("div",{className:"grace"},[5,16,27].map(i=>el("div",{},sil(i)))),el("b",{className:"gsay"},"Посуду моет…")]],
+ ["Чем больше вас, тем больше окон","Детектив, суд, остров, кубок. Новые открываются, когда вас 2, 4, 6, 8 и 10.",()=>[el("div",{className:"gwin"},["crime","court","isl","cup"].map(k=>ico(k)),["lock","lock"].map(k=>ico(k))),el("div",{className:"gpips"},[2,4,6,8,10].map(n=>el("i",{},String(n))))]]
+];
+function openGuide(at=0){
+  let i=typeof at==="number"?at:0;const art=el("div",{className:"gart"}),h=el("h3",{}),p=el("p",{}),dots=el("div",{className:"gdots"},GUIDE.map((g,k)=>el("button",{type:"button","aria-label":`Шаг ${k+1}: ${g[0]}`,onclick:()=>{i=k;draw()}}))),prev=btn("btn","Назад",()=>{i--;draw()}),next=btn("btn main","Дальше",()=>{if(i<GUIDE.length-1){i++;draw()}else fin()});
+  const w=sheet("Что тут можно делать",el("div",{className:"guide"},art,dots,h,p,el("div",{className:"gnav"},prev,next),el("div",{className:"mid"},btn("link","Как считает тест",()=>{w.close();openHow()}))));if(!w)return;
+  const fin=()=>{w.close();const L=Team.list();if(!myLast())return openMe();Run.leave();if(L.length)return openGroup(L[0]);form(null)};
+  function draw(){const g=GUIDE[i];art.replaceChildren(...g[2]());art.dataset.n=i;h.textContent=g[0];p.textContent=g[1];prev.disabled=!i;next.textContent=i<GUIDE.length-1?"Дальше":!myLast()?"Пройти тест":Team.list().length?"К моей компании":"Собрать компанию";[...dots.children].forEach((d,k)=>d.setAttribute("aria-current",k===i))}
+  let sx=null;art.addEventListener("pointerdown",e=>sx=e.clientX);art.addEventListener("pointerup",e=>{if(sx===null)return;const d=e.clientX-sx;sx=null;if(Math.abs(d)>36){i=lim(i+(d<0?1:-1),0,GUIDE.length-1);draw()}else if(i<GUIDE.length-1){i++;draw()}});
+  draw();next.focus({preventScroll:true});
+}
+// сразу после теста: что нажать дальше
+function nextBox(c,p,z,out){
+  const step=(n,t,s,cls,on)=>el("button",{type:"button",className:"next "+cls,onclick:on},el("i",{},n),el("span",{},el("b",{},t),el("small",{},s)));
+  return el("div",{className:"nexts"},el("h3",{className:"mid"},"Самое весёлое впереди. Что дальше?"),
+    step("1","Собери компанию","Одна ссылка в чат, и сущности друзей заживут в твоём дворе","acid",()=>{$("joinsec").scrollIntoView({behavior:RM?"auto":"smooth",block:"center"});setTimeout(()=>$("nick").focus({preventScroll:true}),RM?0:450)}),
+    step("2","Сравнись с одним человеком","Друзья, пара, соседи или работа: кто вы друг другу","pink",()=>shareMe(c,p,z,out)),
+    step("3","Узнай, каким тебя видят","Друг опишет тебя за минуту, без теста","cyan",openMirror));
 }
 
 // ——— каким тебя видят друзья: друг описывает тебя двенадцатью парами, сайт сравнивает это с тестом ———
@@ -1608,7 +4409,9 @@ function lookDone(id,c,z,name,v,say){
     gap.length?el("div",{className:"sec"},el("h3",{},"Где вы видите разное"),legend("видишь ты",`${who} о себе`),twoRows(m,gap)):null,
     el("div",{className:"foot",style:"margin-top:26px"},btn("link","На главную",()=>{setUrl();home()})))));Scene.to(.12,true);
 }
-const mirrorBox=()=>{const n=Mirror.own()?Mirror.cached(Mirror.own()).length:0;return el("div",{className:"sec"},el("h3",{},"Каким тебя видят друзья"),el("p",{},n?`Тебя уже описали: ${n} ${plural(n,"человек","человека","человек")}. Посмотри, совпало ли с тестом.`:"Отправь ссылку, и друг за минуту опишет тебя. Увидишь, совпадает ли его взгляд с тестом."),el("div",{className:"row wineglow"},btn("btn wine",n?"Посмотреть":"Узнать",openMirror)))};
+const seenBy=()=>Mirror.own()?Mirror.cached(Mirror.own()).length:0;
+const mirrorBtn=()=>{const n=seenBy();return el("div",{className:"wineglow"},btn("btn wine",n?`Каким тебя видят: ${n} ${plural(n,"ответ","ответа","ответов")}`:"Каким тебя видят друзья",openMirror))};
+const mirrorBox=()=>el("div",{className:"sec"},el("h3",{},"Каким тебя видят друзья"),el("p",{},seenBy()?"Посмотри, совпало ли с тестом.":"Отправь ссылку, и друг за минуту опишет тебя. Увидишь, совпадает ли его взгляд с тестом."),el("div",{className:"row"},mirrorBtn()));
 // ——— пасхалка: тринадцать нажатий на луну ———
 // Из луны выпадает пачка и летит вниз, на улицу. Когда улица снова видна, прибегает кот в синей шапке и уносит её.
 const Moon=(()=>{
@@ -1671,7 +4474,7 @@ const Moon=(()=>{
 })();
 // ——— запуск ———
 history.scrollRestoration="manual";
-$("brand").onclick=()=>{Run.leave();home()};$("statsBtn").onclick=openStats;$("meBtn").onclick=openMe;$("teamsBtn").onclick=()=>{Run.leave();companies()};
+$("brand").onclick=()=>{Run.leave();home()};$("statsBtn").onclick=openStats;$("meBtn").onclick=openMe;$("guideBtn").onclick=()=>openGuide(0);$("teamsBtn").onclick=()=>{Run.leave();companies()};
 document.addEventListener("touchstart",()=>{},{passive:true}); // без этого Safari не показывает нажатие на кнопках
 function route(){
   const q=new URLSearchParams(location.search),c=q.get("r")&&byId(q.get("r")),run=Run.here()&&Run.read();
