@@ -5347,7 +5347,7 @@ addEventListener("popstate",()=>{document.querySelectorAll(".modal .x,.v3 .x").f
   const DEV=v=>{try{return LOCAL?v?localStorage.setItem("dev_tg",v):localStorage.getItem("dev_tg"):null}catch(e){return null}};
   let dev=once("tg_dev")||DEV();if(LOCAL&&q.get("dev")){dev=JSON.stringify([q.get("dev"),q.get("name")||"Игрок"]);once("tg_dev",dev);DEV(dev)} // показ на Маке помнит, кто вы, и после перезапуска вкладки
   if(!init&&LOCAL&&dev){const [id,name]=JSON.parse(dev);init=await fetch(`/_init?id=${id}&name=${encodeURIComponent(name)}`).then(r=>r.text())}
-  if(!init){document.body.dataset.view="page";app.replaceChildren(el("div",{className:"page"},panel(el("h2",{className:"mid"},"Это игра в Telegram"),tx("Открой её там: здесь не видно, кто ты.","mid big"),el("div",{className:"row"},el("a",{className:"btn main",href:BOTURL},"Открыть в Telegram")))));return}
+  if(!init){document.body.dataset.view="page";$("top").hidden=true;app.replaceChildren(el("div",{className:"page"},panel(el("h2",{className:"mid"},"Это игра в Telegram"),tx("Открой её там: здесь не видно, кто ты.","mid big"),el("div",{className:"row"},el("a",{className:"btn main",href:BOTURL},"Открыть в Telegram")))));return}
   try{if(T&&T.initData){T.ready();T.expand();if(v8("6.1")){T.BackButton.onClick(goBack);T.setBackgroundColor("#070512")}if(v8("6.9"))T.setHeaderColor("#070512"); // раньше 6.9 свой цвет шапки вызывает ошибку
     if(v8("8.0"))T.onEvent("activated",()=>{if(Net.L&&!document.hidden)Net.live()}); // приложение развернули: сразу узнаём, что пропустили
     if(v8("7.7"))T.disableVerticalSwipes();if(v8("7.0")){T.SettingsButton.onClick(()=>Net.me&&Settings.open());T.SettingsButton.show()}}}catch(e){}
