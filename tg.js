@@ -5236,7 +5236,7 @@ companies=function(){
 joinBox=function(r,id){
   const A=Net.list,l=id&&A.find(x=>x.id===id)||(A.length===1?A[0]:null);
   return el("div",{className:"join"},el("h3",{},A.length?"Друзья уже видят тебя":"Теперь к друзьям"),tx(A.length?"Твоя сущность вышла во двор во всех твоих компаниях.":"Собери своих, до десяти человек. Они увидят, кто вы друг другу."),
-    el("div",{className:"row duo2"},l?btn("btn main",`Открыть «${l.name}»`,()=>{Run.clear();openGroup(l.id)}):btn("btn main","Играть с друзьями",()=>{Run.clear();Crew.play()}),btn("btn sky","Позвать",()=>{Run.clear();Crew.invite()})));
+    el("div",{className:"row duo2"},l?btn("btn main",`Открыть «${l.name}»`,()=>{Run.clear();openGroup(l.id)}):btn("btn main","Играть с друзьями",()=>{Run.clear();Crew.play()}),btn("btn sky","Позвать",()=>{Run.clear();Crew.invite()})));
 };
 nextBox=function(c,p,z,out){
   const step=(n,t,s,cls,on)=>el("button",{type:"button",className:"next "+cls,onclick:on},el("i",{},n),el("span",{},el("b",{},t),el("small",{},s)));
@@ -5269,7 +5269,7 @@ const Home=(()=>{
   Fit.on(()=>{if(document.body.dataset.view==="home")fitTop()});
   home=function(){
     home0();const cta=app.querySelector(".cta"),main=cta.querySelector(".btn.main"),sky=cta.querySelector(".btn.sky"),own=cta.querySelector(".bann");
-    main.before(top=el("div",{className:"tgtop"}),btn("btn main","Играть с друзьями",()=>Crew.play()));if(myLast()&&!myLast().draft)main.remove();else{main.className="btn sky";sky.remove()} // сущность уже есть: тест ждёт на её странице, здесь важнее друзья
+    main.before(top=el("div",{className:"tgtop"}),btn("btn main","Играть с друзьями",()=>Crew.play()));if(myLast()&&!myLast().draft)main.remove();else{main.className="btn sky";sky.remove()} // сущность уже есть: тест ждёт на её странице, здесь важнее друзья
     if(own)own.remove();top.own=own;top.dataset.k="-";sync();
     app.querySelector(".hero .lead").textContent="Собери своих и сыграйте. У каждого внутри своя сущность, и она меняет игру.";
     const first=app.querySelector(".home>.panel");first.replaceWith(panel(el("h2",{},"Три игры для своей компании"),tx("От двух до десяти человек, рядом или в разных городах. Тест проходить не обязательно."),el("div",{className:"doors"},Object.entries(GAME).map(([k,g])=>row(g,k))),
